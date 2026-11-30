@@ -1049,3 +1049,71 @@ msgstr "No read permission for this folder"
 #: src/browser_tab.rs
 msgid "Cannot display the folder contents"
 msgstr "Cannot display the folder contents"
+
+#: src/archive_mount_ui.rs
+msgid "Password required"
+msgstr "Password required"
+
+#: src/archive_mount_ui.rs
+msgid "Enter the password for"
+msgstr "Enter the password for"
+
+#: src/archive_mount_ui.rs
+msgid "Mounting failed"
+msgstr "Mounting failed"
+
+#: src/archive_mount_ui.rs
+msgid "Unmounting failed"
+msgstr "Unmounting failed"
+
+#: src/archive_extract.rs
+msgid "Extract to folder"
+msgstr "Extract to folder"
+
+#: src/archive_ui.rs
+msgid "Destination:"
+msgstr "Destination:"
+
+#: src/archive_ui.rs
+msgid "Choose destination"
+msgstr "Choose destination"
+
+#: src/archive_ui.rs
+msgid "Password (optional):"
+msgstr "Password (optional):"
+
+#: src/archive_ui.rs
+msgid "Repeat password"
+msgstr "Repeat password"
+
+#: src/archive_ui.rs
+msgid "Passwords do not match"
+msgstr "Passwords do not match"
+
+#: src/context_menu.rs
+msgid "Extract To…"
+msgstr "Extract To…"
+
+#: src/context_menu.rs
+msgid "Mount as Drive"
+msgstr "Mount as Drive"
+
+#: src/context_menu.rs
+msgid "Unmount Drive"
+msgstr "Unmount Drive"
+
+#: src/sidebar/archives.rs
+msgid "Mounted Archives"
+msgstr "Mounted Archives"
+
+#: src/settings_dialog.rs
+msgid "Mount as Drive / Unmount Drive"
+msgstr "Mount as Drive / Unmount Drive"
+
+#: src/archive_progress.rs
+msgid "Extracting…"
+msgstr "Extracting…"
+
+#: src/archive_progress.rs
+msgid "Compressing…"
+msgstr "Compressing…"

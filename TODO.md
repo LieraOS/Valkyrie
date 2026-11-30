@@ -9,6 +9,12 @@
       ETag/chunk semantics still pending on the real server
 ## Done
 
+- [x] Archive mounts: archives open like folders via archivemount
+      (FUSE, read/write with write-back on unmount); "Mount as
+      Drive" pins them persistently (sidebar section, restored at
+      startup); encrypted archives prompt for a password on open,
+      extract and compress (AES-256 zip, header-encrypted 7z)
+
 - [x] Stale thumbnails after in-place overwrite: GIO reports
       thumbnail::path even for entries whose embedded Thumb::MTime
       no longer matches the file — Valkyrie trusted it blindly and

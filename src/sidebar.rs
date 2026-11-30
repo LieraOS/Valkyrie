@@ -15,6 +15,7 @@ use gtk4::{gio, glib};
 
 use crate::i18n::tr;
 
+mod archives;
 mod devices;
 
 /// What a sidebar row activates: a location to navigate to, a
@@ -104,6 +105,12 @@ impl Sidebar {
             *slot.borrow_mut() = crate::settings::connect_bookmarks_changed(move || {
                 owner.rebuild_bookmarks();
             });
+        }
+
+        // Archive-drive section refreshes on every mount change.
+        {
+            let this = this.clone();
+            crate::archive_mount::connect_changed(move || this.rebuild_archives());
         }
 
         // Click on a place row navigates the active tab; a volume row
@@ -233,6 +240,10 @@ impl Sidebar {
         ));
         *self.browse_row.borrow_mut() = Some(browse);
         self.refresh_nextcloud();
+
+        // Mounted archives form their own section at the very
+        // bottom — appended after every other section exists.
+        self.rebuild_archives();
     }
 
     /// Insert the cloud row before "Browse Network" while

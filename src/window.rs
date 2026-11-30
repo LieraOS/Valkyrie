@@ -230,6 +230,22 @@ impl ValkyrieWindow {
             Some(window.notebook.clone())
         });
 
+        // Archive mounts: probe whether any tab of this window shows
+        // a directory inside `mnt` — the idle-release sweep re-arms
+        // instead of unmounting while the location is still viewed.
+        {
+            let tabs = this.tabs.clone();
+            crate::archive_mount::add_in_use_check(std::rc::Rc::new(
+                move |mnt: &std::path::Path| {
+                    tabs.borrow().iter().any(|t| {
+                        t.location()
+                            .and_then(|f| f.path())
+                            .is_some_and(|p| p.starts_with(mnt))
+                    })
+                },
+            ));
+        }
+
         this
     }
 

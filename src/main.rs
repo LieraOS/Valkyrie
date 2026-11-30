@@ -4,6 +4,10 @@
 
 mod app;
 mod archive;
+mod archive_extract;
+mod archive_mount;
+mod archive_mount_ui;
+mod archive_progress;
 mod archive_ui;
 mod batch_rename;
 mod browser_tab;

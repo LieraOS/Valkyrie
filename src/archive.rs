@@ -3,9 +3,10 @@
 // Copyright (C) 2026 Jörg Schröder, LieraOS Project
 //
 // Archive helpers: detect archive content types, extract and compress
-// via the system tools (7z, tar, unzip). Browsing inside archives
-// falls back to file-roller — gvfsd-archive is not shipped in Debian's
-// gvfs-backends package despite the description mentioning it.
+// via the system tools (7z, tar) with optional password protection.
+// Browsing inside archives is handled by archive_mount.rs — FUSE
+// mounts via archivemount(1), since Debian's gvfs-backends ships no
+// gvfsd-archive despite the description mentioning it.
 
 use std::path::Path;
 use std::process::Command;
@@ -35,142 +36,178 @@ pub fn is_archive(content_type: &str) -> bool {
     ARCHIVE_TYPES.contains(&content_type)
 }
 
-/// Extract `archive` into `dest_dir`. The right tool is picked from
-/// the file extension — 7z handles zip/7z/rar, tar handles tar
-/// variants. Returns the tool's stdout/stderr for error display.
-pub fn extract(archive: &Path, dest_dir: &Path) -> Result<(), String> {
+/// Whether `archive` needs a password before its contents can be
+/// read. Two detection paths: `7z l -slt` marks encrypted entries
+/// with "Encrypted = +" (zip/7z/rar payload encryption), while
+/// archives with encrypted *headers* (7z -mhe=on) make even the
+/// listing fail — a nonzero exit counts as password-protected too.
+/// tar variants never encrypt, so a failed listing there also
+/// lands here but is harmless: the caller only prompts.
+pub fn needs_password(archive: &Path) -> bool {
+    let out = match Command::new("7z").args(["l", "-slt"]).arg(archive).output() {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    if !out.status.success() {
+        return true;
+    }
+    String::from_utf8_lossy(&out.stdout).contains("Encrypted = +")
+}
+
+/// Spawn the extraction tool for `archive` and return the running
+/// child. 7z gets `-bsp1 -bso1` so progress percentages stream on
+/// stdout; the caller drains it for the progress bar, then waits
+/// for the exit status. tar emits no percentages — the UI pulses.
+pub fn spawn_extract(
+    archive: &Path,
+    dest_dir: &Path,
+    password: Option<&str>,
+) -> Result<std::process::Child, String> {
     let name = archive
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_lowercase();
-
-    // tar variants: .tar, .tar.gz, .tgz, .tar.bz2, .tbz2, .tar.xz, .txz
-    if name.ends_with(".tar")
-        || name.ends_with(".tar.gz")
-        || name.ends_with(".tgz")
-        || name.ends_with(".tar.bz2")
-        || name.ends_with(".tbz2")
-        || name.ends_with(".tar.xz")
-        || name.ends_with(".txz")
-        || name.ends_with(".tar.lz")
-        || name.ends_with(".tar.lzma")
-    {
-        return run_tar_extract(archive, dest_dir);
-    }
-
-    // Everything else (zip, 7z, rar, gz, xz, bz2) → 7z
-    run_7z_extract(archive, dest_dir)
+    let tar_like = [
+        ".tar",
+        ".tar.gz",
+        ".tgz",
+        ".tar.bz2",
+        ".tbz2",
+        ".tar.xz",
+        ".txz",
+        ".tar.lz",
+        ".tar.lzma",
+    ]
+    .iter()
+    .any(|e| name.ends_with(e));
+    let mut cmd = if tar_like {
+        let mut c = Command::new("tar");
+        c.arg("-xf").arg(archive).arg("-C").arg(dest_dir);
+        c
+    } else {
+        let mut c = Command::new("7z");
+        c.arg("x")
+            .arg(format!("-o{}", dest_dir.display()))
+            .arg("-y")
+            .arg("-bsp1")
+            .arg("-bso1");
+        // `-p` without a value would make 7z ask interactively —
+        // only pass it when the caller collected a password.
+        if let Some(pw) = password {
+            c.arg(format!("-p{pw}"));
+        }
+        c.arg(archive);
+        c
+    };
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("extract tool: {e}"))
 }
 
-fn run_tar_extract(archive: &Path, dest_dir: &Path) -> Result<(), String> {
-    let out = Command::new("tar")
-        .arg("-xf")
-        .arg(archive)
-        .arg("-C")
-        .arg(dest_dir)
-        .output()
-        .map_err(|e| format!("tar: {e}"))?;
+/// Spawn the compression tool — same progress-stream contract as
+/// `spawn_extract`. Runs in the sources' parent dir with basename
+/// args so the archive stores relative paths.
+pub fn spawn_compress(
+    sources: &[&Path],
+    dest: &Path,
+    format: &str,
+    password: Option<&str>,
+) -> Result<std::process::Child, String> {
+    let parent = sources
+        .first()
+        .and_then(|s| s.parent())
+        .ok_or_else(|| "no source paths".to_string())?;
+    let mut cmd = if format == "tar.gz" {
+        let mut c = Command::new("tar");
+        c.arg("-czf").arg(dest).arg("-C").arg(parent);
+        c.current_dir(parent);
+        c
+    } else {
+        let mut c = Command::new("7z");
+        c.arg("a")
+            .arg(format!("-t{format}"))
+            .arg(dest)
+            .arg("-bsp1")
+            .arg("-bso1");
+        if let Some(pw) = password {
+            c.arg(format!("-p{pw}"));
+            // zip: AES-256 instead of the weak default ZipCrypto.
+            // 7z: also encrypt the file list (-mhe), otherwise names
+            // stay readable without the password.
+            if format == "zip" {
+                c.arg("-mem=AES256");
+            } else if format == "7z" {
+                c.arg("-mhe=on");
+            }
+        }
+        c.current_dir(parent);
+        c
+    };
+    for s in sources {
+        match s.file_name() {
+            Some(name) => {
+                cmd.arg(name);
+            }
+            None => return Err("invalid source path".to_string()),
+        }
+    }
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("compress tool: {e}"))
+}
+
+/// Extract `archive` into `dest_dir`, blocking until the tool
+/// exits. Thin wrapper over `spawn_extract` — used by tests and any
+/// caller that does not need live progress. `password` is forwarded
+/// to 7z as `-p<pw>`; tar formats cannot be encrypted so it is
+/// ignored there. Returns the tool's stderr for error display.
+#[allow(dead_code)] // blocking convenience API — exercised by the tests
+pub fn extract(archive: &Path, dest_dir: &Path, password: Option<&str>) -> Result<(), String> {
+    let child = spawn_extract(archive, dest_dir, password)?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("extract tool: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
         Err(format!(
-            "tar failed: {}",
+            "extract failed: {}",
             String::from_utf8_lossy(&out.stderr)
         ))
     }
 }
 
-fn run_7z_extract(archive: &Path, dest_dir: &Path) -> Result<(), String> {
-    let out = Command::new("7z")
-        .arg("x")
-        .arg(format!("-o{}", dest_dir.display()))
-        .arg("-y")
-        .arg(archive)
-        .output()
-        .map_err(|e| format!("7z: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "7z failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ))
-    }
-}
-
-/// Compress `sources` into `dest` using `format`. Supported formats:
-/// "zip", "tar.gz", "7z". Returns the archive path on success.
-pub fn compress(sources: &[&Path], dest: &Path, format: &str) -> Result<(), String> {
+/// Compress `sources` into `dest` using `format`, blocking until
+/// done — the no-progress counterpart of `spawn_compress`.
+/// Supported formats: "zip", "tar.gz", "7z". `password` enables
+/// encryption where the format supports it (zip AES-256, 7z with
+/// encrypted headers); tar ignores it.
+#[allow(dead_code)] // blocking convenience API — exercised by the tests
+pub fn compress(
+    sources: &[&Path],
+    dest: &Path,
+    format: &str,
+    password: Option<&str>,
+) -> Result<(), String> {
     if sources.is_empty() {
         return Err("no files selected".to_string());
     }
     match format {
-        "zip" => run_7z_compress(sources, dest, "zip"),
-        "7z" => run_7z_compress(sources, dest, "7z"),
-        "tar.gz" => run_tar_compress(sources, dest),
-        _ => Err(format!("unsupported format: {format}")),
+        "zip" | "7z" | "tar.gz" => {}
+        _ => return Err(format!("unsupported format: {format}")),
     }
-}
-
-fn run_7z_compress(
-    sources: &[&std::path::Path],
-    dest: &std::path::Path,
-    fmt: &str,
-) -> Result<(), String> {
-    // 7z stores paths relative to its working directory. Run it in
-    // the parent of the first source and pass only basenames, so
-    // the archive contains "folder/" not "/home/user/folder/".
-    let parent = sources
-        .first()
-        .and_then(|s| s.parent())
-        .ok_or_else(|| "no source paths".to_string())?;
-    let mut cmd = Command::new("7z");
-    cmd.arg("a").arg(format!("-t{fmt}")).arg(dest);
-    for s in sources {
-        match s.file_name() {
-            Some(name) => cmd.arg(name),
-            None => return Err("invalid source path".to_string()),
-        };
-    }
-    cmd.current_dir(parent);
-    let out = cmd.output().map_err(|e| format!("7z: {e}"))?;
+    let child = spawn_compress(sources, dest, format, password)?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("compress tool: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
         Err(format!(
-            "7z failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ))
-    }
-}
-
-fn run_tar_compress(sources: &[&Path], dest: &std::path::Path) -> Result<(), String> {
-    // tar stores paths relative to its working directory. If we pass
-    // absolute paths, the archive contains "home/user/..." and
-    // extraction recreates that tree. Fix: run tar in the parent
-    // directory of the first source and pass only basenames. All
-    // sources must share the same parent (the normal case — the user
-    // selects files from one folder).
-    let parent = sources
-        .first()
-        .and_then(|s| s.parent())
-        .ok_or_else(|| "no source paths".to_string())?;
-    let mut cmd = Command::new("tar");
-    cmd.arg("-czf").arg(dest).arg("-C").arg(parent);
-    for s in sources {
-        // Only the basename — tar stores it without the parent path.
-        match s.file_name() {
-            Some(name) => cmd.arg(name),
-            None => return Err("invalid source path".to_string()),
-        };
-    }
-    let out = cmd.output().map_err(|e| format!("tar: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "tar failed: {}",
+            "compress failed: {}",
             String::from_utf8_lossy(&out.stderr)
         ))
     }
@@ -197,14 +234,47 @@ mod tests {
         let src = tmp.join("hello.txt");
         std::fs::write(&src, b"archive test payload").unwrap();
         let zip = tmp.join("out.zip");
-        compress(&[&src], &zip, "zip").unwrap();
+        compress(&[&src], &zip, "zip", None).unwrap();
         assert!(zip.exists());
         let extract_dir = tmp.join("extracted");
         std::fs::create_dir_all(&extract_dir).unwrap();
-        extract(&zip, &extract_dir).unwrap();
+        extract(&zip, &extract_dir, None).unwrap();
         let back = extract_dir.join("hello.txt");
         assert!(back.exists(), "extracted file must exist");
         assert_eq!(std::fs::read(&back).unwrap(), b"archive test payload");
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn roundtrip_zip_encrypted() {
+        // Password-protected zip: needs_password must flag it and
+        // extraction must succeed only with the right password.
+        let tmp = std::env::temp_dir().join(format!("vkat-pw-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let src = tmp.join("secret.txt");
+        std::fs::write(&src, b"hidden payload").unwrap();
+        let zip = tmp.join("enc.zip");
+        compress(&[&src], &zip, "zip", Some("s3cret")).unwrap();
+        assert!(needs_password(&zip), "encrypted zip must be detected");
+        let out = tmp.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        assert!(extract(&zip, &out, Some("s3cret")).is_ok());
+        assert_eq!(
+            std::fs::read(out.join("secret.txt")).unwrap(),
+            b"hidden payload"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn unencrypted_not_flagged() {
+        let tmp = std::env::temp_dir().join(format!("vkat-plain-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let src = tmp.join("a.txt");
+        std::fs::write(&src, b"x").unwrap();
+        let zip = tmp.join("plain.zip");
+        compress(&[&src], &zip, "zip", None).unwrap();
+        assert!(!needs_password(&zip));
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

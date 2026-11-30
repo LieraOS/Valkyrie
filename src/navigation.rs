@@ -152,11 +152,26 @@ pub fn wire(
     tab.pathbar.widget.add_controller(click);
 
     // Double-click / activation inside the file view: dirs navigate,
-    // plain files open with their default application.
+    // archives mount and navigate into the mountpoint (they behave
+    // like directories), plain files open with their default app.
     let t = tab.clone();
     tab.file_view.connect_activate(move |file, is_dir| {
         if is_dir {
             t.navigate_to(file);
+            return;
+        }
+        // Archive check by name — content_type_guess needs no IO,
+        // and archives always carry their format's extension.
+        let guess = file
+            .basename()
+            .map(|b| gio::content_type_guess(Some(b.to_string_lossy().as_ref()), &[]).0)
+            .unwrap_or_else(|| glib::GString::from(""));
+        if crate::archive::is_archive(&guess) {
+            let w = t.widget.clone().upcast::<gtk4::Widget>();
+            let t2 = t.clone();
+            crate::archive_mount_ui::open_archive(&w, file, move |mnt| {
+                t2.navigate_to(&mnt);
+            });
         } else {
             browser_tab::open_with_default(file);
         }

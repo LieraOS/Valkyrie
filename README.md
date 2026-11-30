@@ -93,8 +93,17 @@ just GTK4, GIO and Rust.
   text/uri-list); cut items ghost out, staged copies show a marker
 - Drag & drop: rows carry a gdk::FileList payload; drop = move,
   Ctrl+drop = copy; onto folder rows, background and tab labels
-- Archives: "Extract Here" / "Compress…" (zip, tar.gz, 7z) via the
-  system tools; browsing inside archives delegates to file-roller
+- Archives behave like folders: opening one mounts it through
+  archivemount (FUSE) and navigates into the mount — read/write, so
+  changes land back in the archive on unmount. "Mount as Drive"
+  pins one permanently (sidebar section, persisted across restarts).
+  "Extract Here"/"Extract To…" and "Compress…" (zip, tar.gz, 7z)
+  support encrypted archives: Valkyrie asks for the password
+  (AES-256 on zip, header encryption on 7z). Extraction and
+  compression run with a live progress window (real percentages
+  from 7z, pulsing for tar) and a cancel button. Browsing inside
+  archives still delegates to file-roller where FUSE cannot help
+  (non-local files).
 - "Set as Background" on image files (desktop background GSettings)
 - Rubber-band multi-selection in icon and list views; context-menu
   actions apply to the whole selection when the clicked row is part
@@ -180,7 +189,7 @@ caches run through dpkg file triggers on install.
 Runtime dependencies beyond GTK4/GLib: `gvfs`, `gvfs-backends`,
 `gvfs-daemons` (trash, recent, network, admin locations, WebDAV for
 the cloud integration via `gvfsd-dav`) and `libsecret-common` (keyring
-storage for the app password). Optional tools: `7z`/`tar` (archives),
+storage for the app password). Optional tools: `7z`/`tar`/`archivemount` (archives, archive mounts),
 `pdftoppm` (PDF thumbnails), `ffmpegthumbnailer` (video thumbnails),
 `secret-tool` (keyring access), a VTE terminal for the panel.
 
@@ -209,8 +218,9 @@ carries a header comment describing its job:
 - `sidebar.rs`, `sidebar/`, `mount_ops.rs` — places/devices/network
 - `terminal.rs`, `terminal_panel.rs` — external + embedded terminal
 - `search.rs`, `thumbnails.rs`, `dir_watch.rs`, `dnd.rs`,
-  `archive.rs`, `archive_ui.rs`, `zoom.rs`, `open_with.rs` — view
-  services
+  `archive.rs`, `archive_ui.rs`, `archive_extract.rs`,
+  `archive_mount.rs`, `archive_mount_ui.rs`, `zoom.rs`,
+  `open_with.rs` — view services
 - `properties.rs`, `properties_perms.rs`, `mode_editor.rs`,
   `rename.rs`, `batch_rename.rs`, `create_entry.rs`,
   `settings_dialog.rs`, `context_menu.rs`, `context_menu/` — dialogs

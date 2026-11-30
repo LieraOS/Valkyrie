@@ -1058,3 +1058,71 @@ msgstr "Keine Leseberechtigung für diesen Ordner"
 #: src/browser_tab.rs
 msgid "Cannot display the folder contents"
 msgstr "Der Ordnerinhalt kann nicht angezeigt werden"
+
+#: src/archive_mount_ui.rs
+msgid "Password required"
+msgstr "Passwort erforderlich"
+
+#: src/archive_mount_ui.rs
+msgid "Enter the password for"
+msgstr "Passwort eingeben für"
+
+#: src/archive_mount_ui.rs
+msgid "Mounting failed"
+msgstr "Einhängen fehlgeschlagen"
+
+#: src/archive_mount_ui.rs
+msgid "Unmounting failed"
+msgstr "Aushängen fehlgeschlagen"
+
+#: src/archive_extract.rs
+msgid "Extract to folder"
+msgstr "In Ordner entpacken"
+
+#: src/archive_ui.rs
+msgid "Destination:"
+msgstr "Ziel:"
+
+#: src/archive_ui.rs
+msgid "Choose destination"
+msgstr "Ziel wählen"
+
+#: src/archive_ui.rs
+msgid "Password (optional):"
+msgstr "Passwort (optional):"
+
+#: src/archive_ui.rs
+msgid "Repeat password"
+msgstr "Passwort wiederholen"
+
+#: src/archive_ui.rs
+msgid "Passwords do not match"
+msgstr "Passwörter stimmen nicht überein"
+
+#: src/context_menu.rs
+msgid "Extract To…"
+msgstr "Entpacken nach…"
+
+#: src/context_menu.rs
+msgid "Mount as Drive"
+msgstr "Als Laufwerk einhängen"
+
+#: src/context_menu.rs
+msgid "Unmount Drive"
+msgstr "Laufwerk aushängen"
+
+#: src/sidebar/archives.rs
+msgid "Mounted Archives"
+msgstr "Eingehängte Archive"
+
+#: src/settings_dialog.rs
+msgid "Mount as Drive / Unmount Drive"
+msgstr "Als Laufwerk ein-/aushängen"
+
+#: src/archive_progress.rs
+msgid "Extracting…"
+msgstr "Entpacken…"
+
+#: src/archive_progress.rs
+msgid "Compressing…"
+msgstr "Komprimieren…"

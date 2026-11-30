@@ -1,6 +1,6 @@
 [package]
 name = "valkyrie"
-version = "0.9.10"
+version = "0.9.12"
 edition = "2021"
 description = "Valkyrie — the LieraOS file manager"
 license = "GPL-3.0-or-later"
@@ -28,7 +28,7 @@ revision = "0"
 maintainer = "LieraOS Project <projekt@lieraos.local>"
 section = "x11"
 priority = "optional"
-depends = "$auto, gvfs, gvfs-backends, gvfs-daemons, libsecret-common, p7zip-full, file-roller, poppler-utils, ffmpegthumbnailer"
+depends = "$auto, gvfs, gvfs-backends, gvfs-daemons, libsecret-common, p7zip-full, archivemount, file-roller, poppler-utils, ffmpegthumbnailer"
 recommends = "ffmpegthumbnailer"
 assets = [
     ["target/release/valkyrie", "usr/bin/valkyrie", "755"],

@@ -106,9 +106,18 @@ darunter, nur GTK4, GIO und Rust.
 - Drag & Drop: Zeilen tragen eine gdk::FileList-Payload;
   Drop = verschieben, Strg+Drop = kopieren; auf Ordnerzeilen,
   Hintergrund und Tab-Titel
-- Archive: „Hier entpacken" / „Komprimieren…" (zip, tar.gz, 7z) über
-  die Systemwerkzeuge; das Browsen in Archiven delegiert an
-  file-roller
+- Archive verhalten sich wie Ordner: Das Öffnen hängt sie über
+  archivemount (FUSE) ein und navigiert in den Mountpunkt —
+  lesend und schreibend, Änderungen landen beim Aushängen zurück
+  im Archiv. „Als Laufwerk einhängen" pinnt eines dauerhaft
+  (Sidebar-Bereich, über Neustarts persistiert). „Hier entpacken"/
+  „Entpacken nach…" und „Komprimieren…" (zip, tar.gz, 7z)
+  unterstützen verschlüsselte Archive: Valkyrie fragt das Passwort
+  ab (AES-256 bei zip, Header-Verschlüsselung bei 7z). Entpacken
+  und Komprimieren laufen mit Fortschrittsfenster (echte Prozente
+  aus 7z, Puls bei tar) und Abbruch-Knopf. Wo FUSE nicht hilft
+  (nicht-lokale Dateien), delegiert das Browsen weiterhin an
+  file-roller.
 - „Als Hintergrundbild setzen" auf Bilddateien (Desktop-
   Hintergrund-GSettings)
 - Gummiband-Mehrfachauswahl in Icon- und Listenansicht;
@@ -200,7 +209,7 @@ Laufzeit-Abhängigkeiten über GTK4/GLib hinaus: `gvfs`,
 `gvfs-backends`, `gvfs-daemons` (Papierkorb, Recent, Netzwerk,
 Admin-Orte, WebDAV für die Cloud-Integration via `gvfsd-dav`) und
 `libsecret-common` (Keyring-Speicher für das App-Passwort). Optionale
-Werkzeuge: `7z`/`tar` (Archive), `pdftoppm` (PDF-Thumbnails),
+Werkzeuge: `7z`/`tar`/`archivemount` (Archive, Archiv-Mounts), `pdftoppm` (PDF-Thumbnails),
 `ffmpegthumbnailer` (Video-Thumbnails), `secret-tool` (Keyring-
 Zugriff), ein VTE-Terminal für das Panel.
 
@@ -231,8 +240,9 @@ trägt einen Kopf-Kommentar, der ihre Aufgabe beschreibt:
 - `terminal.rs`, `terminal_panel.rs` — externes + eingebettetes
   Terminal
 - `search.rs`, `thumbnails.rs`, `dir_watch.rs`, `dnd.rs`,
-  `archive.rs`, `archive_ui.rs`, `zoom.rs`, `open_with.rs` —
-  Ansichts-Dienste
+  `archive.rs`, `archive_ui.rs`, `archive_extract.rs`,
+  `archive_mount.rs`, `archive_mount_ui.rs`, `zoom.rs`,
+  `open_with.rs` — Ansichts-Dienste
 - `properties.rs`, `properties_perms.rs`, `mode_editor.rs`,
   `rename.rs`, `batch_rename.rs`, `create_entry.rs`,
   `settings_dialog.rs`, `context_menu.rs`, `context_menu/` — Dialoge

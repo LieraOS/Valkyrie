@@ -35,6 +35,16 @@ pub fn run() -> glib::ExitCode {
         // change. In connect_startup so both activate and open
         // (CLI path) run the watches; anchors resolve at fire time.
         crate::nextcloud::monitor::start();
+        // Bring back the archives the user pinned as drives — the
+        // FUSE daemons died with the last session, the state file
+        // says which ones belonged.
+        crate::archive_mount::restore_drives();
+    });
+
+    app.connect_shutdown(|_| {
+        // Browse mounts are session-scoped — release them so no
+        // stale FUSE daemons outlive the file manager.
+        crate::archive_mount::cleanup_browse_mounts();
     });
 
     app.connect_activate(|app| {

@@ -365,18 +365,40 @@ fn build_row_menu(
         });
     }
 
-    // Archive operations: "Extract Here" on archives, "Compress…"
-    // on any selection. Both are toggleable in Preferences → Context
-    // menu. Extraction runs via 7z/tar in the current directory;
-    // compression offers a small format dialog (zip/tar.gz/7z).
-    if crate::settings::menu_entry_visible("extract")
-        && crate::archive::is_archive(&obj.content_type())
-    {
+    // Archive operations on archives: extraction ("Here" plus a
+    // folder-picker variant) and the FUSE drive mount. A mounted
+    // archive flips the entry into "Unmount Drive".
+    let is_arch = crate::archive::is_archive(&obj.content_type());
+    if is_arch && crate::settings::menu_entry_visible("extract") {
         let f = obj.file();
         let w = widget.clone();
         menu_widgets::item(main, popover, &tr("Extract Here"), move || {
-            crate::archive_ui::extract_here(&w, &f);
+            crate::archive_extract::extract_here(&w, &f);
         });
+    }
+    if is_arch && crate::settings::menu_entry_visible("extract-to") {
+        let f = obj.file();
+        let w = widget.clone();
+        menu_widgets::item(main, popover, &tr("Extract To…"), move || {
+            crate::archive_extract::extract_to(&w, &f);
+        });
+    }
+    if is_arch && crate::settings::menu_entry_visible("archive-mount") {
+        let f = obj.file();
+        let mounted = f
+            .path()
+            .and_then(|p| crate::archive_mount::mounted_at(&p))
+            .is_some();
+        let w = widget.clone();
+        if mounted {
+            menu_widgets::item(main, popover, &tr("Unmount Drive"), move || {
+                crate::archive_mount_ui::unmount_archive(&w, &f);
+            });
+        } else {
+            menu_widgets::item(main, popover, &tr("Mount as Drive"), move || {
+                crate::archive_mount_ui::mount_drive(&w, &f);
+            });
+        }
     }
     if crate::settings::menu_entry_visible("compress") {
         let files: Vec<gio::File> = targets.to_vec();

@@ -9,6 +9,14 @@
       Nextcloud-ETag-/Chunk-Semantik steht am echten Server noch aus
 ## Erledigt
 
+- [x] Archiv-Mounts: Archive öffnen sich wie Ordner über
+      archivemount (FUSE, lesend/schreibend mit Rückschreiben beim
+      Aushängen); „Als Laufwerk einhängen" pinnt sie dauerhaft
+      (Sidebar-Bereich, beim Start wiederhergestellt);
+      verschlüsselte Archive fragen beim Öffnen, Entpacken und
+      Packen nach einem Passwort (AES-256-zip, Header-
+      verschlüsseltes 7z)
+
 - [x] Veraltete Thumbnails nach Überschreiben: GIO meldet
       thumbnail::path auch für Einträge, deren eingebettetes
       Thumb::MTime nicht mehr zur Datei passt — Valkyrie hat blind

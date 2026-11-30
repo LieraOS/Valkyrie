@@ -223,6 +223,8 @@ fn context_menu_page() -> gtk4::Box {
         ("rename", tr("Rename")),
         ("bookmark", tr("Add/Remove Bookmark")),
         ("extract", tr("Extract Here")),
+        ("extract-to", tr("Extract To…")),
+        ("archive-mount", tr("Mount as Drive / Unmount Drive")),
         ("compress", tr("Compress…")),
         ("trash", tr("Move to Trash")),
         ("delete-permanent", tr("Delete Permanently")),
