@@ -1,6 +1,6 @@
 [package]
 name = "valkyrie"
-version = "0.9.9"
+version = "0.9.10"
 edition = "2021"
 description = "Valkyrie — the LieraOS file manager"
 license = "GPL-3.0-or-later"

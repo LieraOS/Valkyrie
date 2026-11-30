@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
-Name=Valkyrie
-Name[de]=Valkyrie
+Name=Ragnar File Manager
+Name[de]=Ragnar Dateimanager
+GenericName=File Manager
+GenericName[de]=Dateimanager
 Comment=Browse the file system
 Comment[de]=Das Dateisystem durchsuchen
 Exec=valkyrie %U
 Icon=valkyrie
 Terminal=false
 Categories=System;FileTools;FileManager;GTK;
+Keywords=file;manager;folder;browse;valkyrie;
+Keywords[de]=datei;verwaltung;ordner;valkyrie;
 MimeType=inode/directory;
 StartupNotify=true
