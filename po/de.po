@@ -1126,3 +1126,18 @@ msgstr "Entpacken…"
 #: src/archive_progress.rs
 msgid "Compressing…"
 msgstr "Komprimieren…"
+
+msgid "Archives"
+msgstr "Archive"
+
+msgid "Open archives on double-click"
+msgstr "Archive bei Doppelklick öffnen"
+
+msgid "Open as folder inside Valkyrie"
+msgstr "Als Ordner in Valkyrie öffnen"
+
+msgid "Open in the archive manager (FULLA)"
+msgstr "In der Archivverwaltung (FULLA) öffnen"
+
+msgid "Folder mode mounts the archive so it behaves like a directory — browse, copy, open files in place. The archive manager offers the classic window: verify, encrypt, modify entries, extract selections."
+msgstr "Der Ordner-Modus hängt das Archiv ein, sodass es sich wie ein Verzeichnis verhält — durchsehen, kopieren, Dateien direkt öffnen. Die Archivverwaltung bietet das klassische Fenster: prüfen, verschlüsseln, Einträge verändern, Auswahl entpacken."

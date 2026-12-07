@@ -23,6 +23,7 @@ const KEY_COPY_PARALLEL: &str = "copy-parallel";
 const KEY_COPY_WORKERS: &str = "copy-workers";
 const KEY_TERM_PANEL_VISIBLE: &str = "terminal-panel-visible";
 const KEY_TERM_PANEL_HEIGHT: &str = "terminal-panel-height";
+const KEY_ARCHIVE_OPEN_MODE: &str = "archive-open-mode";
 
 /// Return a live Settings object, or None when the schema is absent.
 fn settings() -> Option<gio::Settings> {
@@ -392,5 +393,20 @@ pub fn thumbnails_allowed(content_type: &str, size: u64) -> bool {
         "always" => true,
         "limit" => size <= thumbnail_max_mb(cat) as u64 * 1024 * 1024,
         _ => false,
+    }
+}
+
+/// How archives open on activation — "folder" (mount inside
+/// Valkyrie) or "fulla" (the standalone archive manager).
+pub fn archive_open_mode() -> String {
+    settings()
+        .map(|s| s.string(KEY_ARCHIVE_OPEN_MODE).to_string())
+        .unwrap_or_else(|| "folder".into())
+}
+
+/// Persist the archive opening mode.
+pub fn set_archive_open_mode(mode: &str) {
+    if let Some(s) = settings() {
+        let _ = s.set_string(KEY_ARCHIVE_OPEN_MODE, mode);
     }
 }

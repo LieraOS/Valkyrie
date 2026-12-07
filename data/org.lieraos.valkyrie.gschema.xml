@@ -6,6 +6,11 @@
       <summary>Default file view mode</summary>
       <description>"list" for the details view, "icons" for the icon grid, "compact" for the small-icon multi-column list.</description>
     </key>
+    <key name="archive-open-mode" type="s">
+      <default>"folder"</default>
+      <summary>How archives open on activation</summary>
+      <description>"folder" mounts and navigates into the archive inside Valkyrie; "fulla" hands the archive to the standalone archive manager.</description>
+    </key>
     <key name="show-hidden" type="b">
       <default>false</default>
       <summary>Show hidden files</summary>

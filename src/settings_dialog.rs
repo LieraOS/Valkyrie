@@ -96,6 +96,7 @@ pub fn show(this: &Rc<ValkyrieWindow>) {
         &tr("File operations"),
     );
     stack.add_titled(&scroll(delete_page(this)), Some("delete"), &tr("Delete"));
+    stack.add_titled(&scroll(archive_page()), Some("archive"), &tr("Archives"));
     stack.add_titled(
         &scroll(context_menu_page()),
         Some("contextmenu"),
@@ -587,4 +588,44 @@ fn thumb_row(page: &gtk4::Box, cat: &str, label: &str) {
     line.append(&spin);
     line.append(&suffix);
     row(page, label, &line.upcast());
+}
+
+// ===================== Archives page =====================
+
+/// How activation opens archives: as a folder inside Valkyrie
+/// (the archive-as-folder model) or in FULLA, the standalone
+/// archive manager window. The choice is the user's — both
+/// models stay fully available.
+fn archive_page() -> gtk4::Box {
+    let page = page();
+
+    let dd = dropdown(
+        &[
+            tr("Open as folder inside Valkyrie"),
+            tr("Open in the archive manager (FULLA)"),
+        ],
+        match crate::settings::archive_open_mode().as_str() {
+            "fulla" => 1,
+            _ => 0,
+        },
+    );
+    dd.connect_selected_notify(|dd| {
+        crate::settings::set_archive_open_mode(if dd.selected() == 1 {
+            "fulla"
+        } else {
+            "folder"
+        });
+    });
+    row(&page, &tr("Open archives on double-click"), dd.upcast_ref());
+
+    // Honest context for the choice — no marketing, just what
+    // each model actually does.
+    let hint = gtk4::Label::new(Some(&tr(
+        "Folder mode mounts the archive so it behaves like a          directory — browse, copy, open files in place. The archive          manager offers the classic window: verify, encrypt,          modify entries, extract selections.",
+    )));
+    hint.set_xalign(0.0);
+    hint.set_wrap(true);
+    hint.add_css_class("dim-label");
+    page.append(&hint);
+    page
 }

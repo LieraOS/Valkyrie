@@ -167,11 +167,25 @@ pub fn wire(
             .map(|b| gio::content_type_guess(Some(b.to_string_lossy().as_ref()), &[]).0)
             .unwrap_or_else(|| glib::GString::from(""));
         if crate::archive::is_archive(&guess) {
-            let w = t.widget.clone().upcast::<gtk4::Widget>();
-            let t2 = t.clone();
-            crate::archive_mount_ui::open_archive(&w, file, move |mnt| {
-                t2.navigate_to(&mnt);
-            });
+            // The user chooses the archive model in the settings:
+            // folder mounts inside Valkyrie, fulla hands the
+            // archive to the standalone manager.
+            if crate::settings::archive_open_mode() == "fulla" {
+                if let Some(path) = file.path() {
+                    let _ = std::process::Command::new("ragnar-fulla")
+                        .arg(&path)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn();
+                }
+            } else {
+                let w = t.widget.clone().upcast::<gtk4::Widget>();
+                let t2 = t.clone();
+                crate::archive_mount_ui::open_archive(&w, file, move |mnt| {
+                    t2.navigate_to(&mnt);
+                });
+            }
         } else {
             browser_tab::open_with_default(file);
         }
