@@ -22,11 +22,18 @@ use std::rc::Rc;
 /// mounts never time out.
 const BROWSE_TTL_SECS: u32 = 60;
 
-/// A live archive mount. `ttl` is armed only for browse mounts.
+/// A live archive mount. `ttl_gen` is the generation counter of the
+/// current idle-release timer (browse mounts only). No glib SourceId
+/// is ever stored: one-shot timeout sources destroy themselves when
+/// they fire, so a stored id is a corpse — and calling remove() on a
+/// corpse panics inside glib, killing the whole process. Generations
+/// make removal unnecessary: a firing timer compares its captured
+/// generation with the registry's current one and simply does
+/// nothing when it has been superseded.
 struct MountEntry {
     mnt: PathBuf,
     drive: bool,
-    ttl: Option<glib::SourceId>,
+    ttl_gen: u32,
 }
 
 thread_local! {
@@ -172,7 +179,7 @@ pub fn register(archive: &Path, mnt: PathBuf, drive: bool) -> PathBuf {
             MountEntry {
                 mnt: mnt.clone(),
                 drive,
-                ttl: None,
+                ttl_gen: 0,
             },
         );
     });
@@ -185,13 +192,13 @@ pub fn register(archive: &Path, mnt: PathBuf, drive: bool) -> PathBuf {
     mnt
 }
 
-/// Upgrade a live browse mount to a persistent drive mount.
+/// Upgrade a live browse mount to a persistent drive mount. A browse
+/// timer that is still pending simply dies when it fires: the
+/// callback refuses to act on drive mounts, so nothing here needs
+/// cancelling.
 fn promote_to_drive(archive: &Path) {
     REGISTRY.with(|r| {
         if let Some(e) = r.borrow_mut().get_mut(archive) {
-            if let Some(id) = e.ttl.take() {
-                id.remove();
-            }
             e.drive = true;
         }
     });
@@ -244,12 +251,10 @@ pub fn unmount(archive: PathBuf, done: impl FnOnce(Result<(), String>) + 'static
         let result = rx
             .recv()
             .unwrap_or_else(|_| Err("unmount worker died".into()));
+        // The registry entry is dropped outright. A release timer
+        // still in flight finds no entry when it fires and does
+        // nothing — no timer teardown is needed or wanted here.
         REGISTRY.with(|r| {
-            if let Some(e) = r.borrow_mut().get_mut(&archive2) {
-                if let Some(id) = e.ttl.take() {
-                    id.remove();
-                }
-            }
             r.borrow_mut().remove(&archive2);
         });
         if drive {
@@ -260,14 +265,39 @@ pub fn unmount(archive: PathBuf, done: impl FnOnce(Result<(), String>) + 'static
     });
 }
 
-/// (Re)arm the idle-release timer of a browse mount.
+/// (Re)arm the idle-release timer of a browse mount. Every arm
+/// bumps the generation and captures it in the new timer — a firing
+/// timer acts only when it is still the current generation, so
+/// superseded timers die silently instead of needing cancellation.
 fn arm_ttl(archive: PathBuf) {
-    let mnt = REGISTRY.with(|r| r.borrow().get(&archive).map(|e| e.mnt.clone()));
+    let (mnt, gen) = REGISTRY.with(|r| {
+        let mut reg = r.borrow_mut();
+        match reg.get_mut(&archive) {
+            Some(e) => {
+                e.ttl_gen = e.ttl_gen.wrapping_add(1);
+                (Some(e.mnt.clone()), e.ttl_gen)
+            }
+            None => (None, 0),
+        }
+    });
     let Some(mnt) = mnt else { return };
     let archive_cb = archive.clone();
-    let id = glib::source::timeout_add_local_once(
+    glib::source::timeout_add_local_once(
         std::time::Duration::from_secs(BROWSE_TTL_SECS as u64),
         move || {
+            // Act only when this timer is still the current release
+            // timer of a live browse mount. Anything else — remounted,
+            // re-armed since, promoted to a drive — means the world
+            // moved on and this timer has nothing to do.
+            let current = REGISTRY.with(|r| {
+                r.borrow()
+                    .get(&archive_cb)
+                    .map(|e| e.ttl_gen == gen && !e.drive)
+                    .unwrap_or(false)
+            });
+            if !current {
+                return;
+            }
             // In use (a tab shows the mount or a file is held open)
             // → re-arm instead of pulling the filesystem away.
             let busy = in_use(&mnt)
@@ -286,13 +316,6 @@ fn arm_ttl(archive: PathBuf) {
             }
         },
     );
-    REGISTRY.with(|r| {
-        if let Some(e) = r.borrow_mut().get_mut(&archive) {
-            if let Some(old) = e.ttl.replace(id) {
-                old.remove();
-            }
-        }
-    });
 }
 
 /// Keep a browse mount alive while it is actively being used —
