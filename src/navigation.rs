@@ -2,51 +2,37 @@
 // Valkyrie — the LieraOS file manager
 // Copyright (C) 2026 Jörg Schröder, LieraOS Project
 //
-// Wiring between the tab's widgets and its navigation state: the
-// back/forward/up buttons, the breadcrumb pathbar, the Ctrl+L location
-// entry, the view toggle and file activation.
+// Mouse side-button navigation (back/forward) with per-pane hit
+// testing: the button acts on the pane UNDER THE POINTER, not on
+// whichever pane happens to be active. Everything else navigation-
+// related lives inside the panes themselves (see pane_view::wiring).
 
 use gtk4::prelude::*;
-use gtk4::{gio, glib};
+use gtk4::glib;
 
-use crate::browser_tab::{self, BrowserTab};
+use crate::browser_tab::BrowserTab;
+use crate::browser_tab::split::ActivePane;
 
-/// Connect every navigation-related signal of a tab.
-pub fn wire(
-    tab: &BrowserTab,
-    back: &gtk4::Button,
-    forward: &gtk4::Button,
-    up: &gtk4::Button,
-    path_stack: &gtk4::Stack,
-) {
-    let t = tab.clone();
-    back.connect_clicked(move |_| t.go_back());
-    let t = tab.clone();
-    forward.connect_clicked(move |_| t.go_forward());
-    let t = tab.clone();
-    up.connect_clicked(move |_| {
-        if let Some(parent) = t.location().and_then(|f| f.parent()) {
-            t.navigate_to(&parent);
-        }
-    });
-
-    // Mouse side buttons: 8 = back, 9 = forward. A plain GestureClick
-    // cannot be used here: GTK routes mouse button 8/9 sequences to
-    // widgets listening on "any" buttons (list rows even activate on
-    // them), and the shared NULL event-sequence bookkeeping then loses
-    // the accounting — the next normal click is swallowed ("Broken
-    // accounting of active state"). Instead the events are consumed
-    // one level earlier by an EventControllerLegacy in the capture
-    // phase: no widget ever sees the press/release pair, the stale
-    // state cannot form, and navigation fires off the release.
-    //
-    // The controller is attached to the TOPLEVEL, not the tab widget:
-    // once GTK's leaked implicit grab retargets events onto a widget
-    // outside the tab subtree (a side-button press over the sidebar,
-    // the header area, dead space), a tab-scoped controller never sees
-    // the release again — no navigation, and the revoke trick below
-    // never runs. Every tab adds its own controller; the mapped guard
-    // makes only the visible tab respond.
+/// Connect the side-button handling for a tab. Mouse buttons 8 and 9
+/// mean back and forward.
+///
+/// A plain GestureClick cannot be used here: GTK routes mouse button
+/// 8/9 sequences to widgets listening on "any" buttons (list rows even
+/// activate on them), and the shared NULL event-sequence bookkeeping
+/// then loses the accounting — the next normal click is swallowed
+/// ("Broken accounting of active state"). Instead the events are
+/// consumed one level earlier by an EventControllerLegacy in the
+/// capture phase: no widget ever sees the press/release pair, the
+/// stale state cannot form, and navigation fires off the release.
+///
+/// The controller is attached to the TOPLEVEL, not the tab widget:
+/// once GTK's leaked implicit grab retargets events onto a widget
+/// outside the tab subtree (a side-button press over the sidebar,
+/// the header area, dead space), a tab-scoped controller never sees
+/// the release again — no navigation, and the revoke trick below
+/// never runs. Every tab adds its own controller; the mapped guard
+/// makes only the visible tab respond.
+pub fn wire_side_buttons(tab: &BrowserTab) {
     let legacy = std::rc::Rc::new(gtk4::EventControllerLegacy::new());
     legacy.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let t = tab.clone();
@@ -83,11 +69,20 @@ pub fn wire(
             // maps.
             revoke_stale_pointer_grab(&t);
 
+            // The hit-test: which pane is the pointer over? That pane
+            // navigates AND becomes active — the user pointed at it,
+            // they meant it. Over foreign territory (sidebar, dead
+            // space) the active pane keeps the behaviour users know.
+            let hit = event.position().and_then(|(x, y)| t.pane_at(x, y));
             let back = button == 8;
             let t2 = t.clone();
             // Idle-deferred so the model swap cannot happen while the
             // event is still mid-dispatch.
             glib::idle_add_local_once(move || {
+                if let Some(which) = hit {
+                    t2.active_pane.set(which);
+                    crate::zoom::sync_scale(&t2);
+                }
                 if back {
                     t2.go_back();
                 } else {
@@ -108,121 +103,45 @@ pub fn wire(
             root.add_controller((*legacy).clone());
         }
     });
-
-    // Pathbar breadcrumb activates a directory.
-    let t = tab.clone();
-    tab.pathbar
-        .connect_location_selected(move |f| t.navigate_to(f));
-
-    // Entry commits a typed path/URI; Esc cancels back to the pathbar.
-    let t = tab.clone();
-    let stack = path_stack.clone();
-    tab.location_entry.connect_activate(move |entry| {
-        stack.set_visible_child_name("path");
-        let text = entry.text().to_string();
-        let file = if text.contains("://") {
-            gio::File::for_uri(&text)
-        } else {
-            gio::File::for_path(text)
-        };
-        t.navigate_to(&file);
-    });
-    let stack = path_stack.clone();
-    let entry_controller = gtk4::EventControllerKey::new();
-    let entry = tab.location_entry.clone();
-    entry_controller.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk4::gdk::Key::Escape {
-            entry.set_visible(false);
-            stack.set_visible_child_name("path");
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    tab.location_entry.add_controller(entry_controller);
-    // Clicking the pathbar (empty area) offers the text entry.
-    let entry = tab.location_entry.clone();
-    let stack = path_stack.clone();
-    let click = gtk4::GestureClick::new();
-    click.connect_released(move |_, _, _, _| {
-        stack.set_visible_child_name("entry");
-        entry.set_visible(true);
-        entry.grab_focus();
-    });
-    tab.pathbar.widget.add_controller(click);
-
-    // Double-click / activation inside the file view: dirs navigate,
-    // archives mount and navigate into the mountpoint (they behave
-    // like directories), plain files open with their default app.
-    let t = tab.clone();
-    tab.file_view.connect_activate(move |file, is_dir| {
-        if is_dir {
-            t.navigate_to(file);
-            return;
-        }
-        // Archive check by name — content_type_guess needs no IO,
-        // and archives always carry their format's extension.
-        let guess = file
-            .basename()
-            .map(|b| gio::content_type_guess(Some(b.to_string_lossy().as_ref()), &[]).0)
-            .unwrap_or_else(|| glib::GString::from(""));
-        if crate::archive::is_archive(&guess) {
-            // The user chooses the archive model in the settings:
-            // folder mounts inside Valkyrie, fulla hands the
-            // archive to the standalone manager.
-            if crate::settings::archive_open_mode() == "fulla" {
-                if let Some(path) = file.path() {
-                    let _ = std::process::Command::new("ragnar-fulla")
-                        .arg(&path)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn();
-                }
-            } else {
-                let w = t.widget.clone().upcast::<gtk4::Widget>();
-                let t2 = t.clone();
-                crate::archive_mount_ui::open_archive(&w, file, move |mnt| {
-                    t2.navigate_to(&mnt);
-                });
-            }
-        } else {
-            browser_tab::open_with_default(file);
-        }
-    });
 }
 
-/// Three-way view switcher (icons/list/compact) — writes back to
-/// the view and GSettings. `buttons` matches ViewMode's order.
-pub fn wire_view_switcher(tab: &BrowserTab, buttons: [&gtk4::ToggleButton; 3]) {
-    use crate::file_view::ViewMode::*;
-    const MODES: [crate::file_view::ViewMode; 3] = [Icons, List, Compact];
-    // Seed the persisted mode — exactly one button is pressed.
-    let mode = crate::file_view::ViewMode::from_str(&crate::settings::view_mode());
-    let idx = MODES.iter().position(|m| *m == mode).unwrap_or(0);
-    buttons[idx].set_active(true);
-    for (i, b) in buttons.iter().enumerate() {
-        let view = tab.file_view.clone();
-        b.connect_toggled(move |b| {
-            // Group buttons fire toggled on release too — act only
-            // on the press.
-            if b.is_active() {
-                view.set_view_mode(MODES[i]);
-                crate::settings::set_view_mode(MODES[i].as_str());
+impl BrowserTab {
+    /// Which pane contains the surface point `(x, y)` — the hit-test
+    /// behind side-button routing. Coordinates are surface-relative;
+    /// each pane's widget computes the transform itself.
+    pub(crate) fn pane_at(&self, x: f64, y: f64) -> Option<ActivePane> {
+        let root = self.widget.root()?.upcast::<gtk4::Widget>();
+        let point = gtk4::graphene::Point::new(x as f32, y as f32);
+        let hit = |widget: &gtk4::Widget| -> bool {
+            let Some(local) = root.compute_point(widget, &point) else {
+                return false;
+            };
+            local.x() >= 0.0
+                && local.y() >= 0.0
+                && local.x() < widget.width() as f32
+                && local.y() < widget.height() as f32
+        };
+        if hit(self.primary.widget.upcast_ref()) {
+            return Some(ActivePane::Primary);
+        }
+        if let Some(pane) = self.secondary.borrow().as_ref() {
+            if hit(pane.widget.upcast_ref()) {
+                return Some(ActivePane::Secondary);
             }
-        });
+        }
+        None
     }
 }
 
 /// Drop GTK's leaked implicit pointer-focus grab after a side-button
 /// (8/9) sequence. `handle_pointing_event()` grabs the pointer focus on
-/// every button press but only clears the grab when the released button
-/// is 1-5, so a back/forward click leaks a grab that swallows the next
-/// regular click. The only public API that forces gtkwindow to revoke
-/// it is adding a widget grab on a widget that is not a descendant of
-/// the stale target — a mapped GtkPopover does exactly that internally
-/// (gtk_popover_map → gtk_grab_add → _gtk_window_group_add_grab →
-/// gtk_window_maybe_revoke_implicit_grab).
+/// every button press but only clears the grab when the released
+/// button is 1-5, so a back/forward click leaks a grab that swallows
+/// the next regular click. The only public API that forces gtkwindow
+/// to revoke it is adding a widget grab on a widget that is not a
+/// descendant of the stale target — a mapped GtkPopover does exactly
+/// that internally (gtk_popover_map → gtk_grab_add →
+/// _gtk_window_group_add_grab → gtk_window_maybe_revoke_implicit_grab).
 ///
 /// The popover is parented to the TOPLEVEL, not the tab: the ancestor
 /// check inside maybe_revoke rejects a revoke whenever the stale

@@ -32,10 +32,14 @@ just GTK4, GIO and Rust.
   (Name/Size/Type/Modified); hovering a truncated filename expands it
   downward in-place without shifting the layout; natural filename
   sort (file_2 < file_10)
-- Split view (F3): two independent panes per tab, each with its own
-  history and breadcrumb; "Copy/Move to Other Pane" in row menus
+- Split view (F3): two fully symmetric independent panes per tab —
+  each pane carries its own history, breadcrumb, view-mode switcher,
+  search bar and embedded terminal, so every control visibly belongs
+  to the pane it acts on and both sides align pixel-exact;
+  "Copy/Move to Other Pane" in row menus
 - Breadcrumb pathbar, Ctrl+L location entry, back/forward/up,
-  mouse side buttons 8/9
+  mouse side buttons 8/9 — hitting the pane under the pointer
+  when split, not whichever pane happens to be active
 - Recursive search (Ctrl+F): case-insensitive worker-thread match,
   results stream into the normal view, every keystroke cancels
   the previous run; stays on the starting filesystem, never follows
@@ -86,9 +90,11 @@ just GTK4, GIO and Rust.
 - "Open as Administrator" via gvfsd-admin + pkexec polkit prompt;
   elevated windows get a red frame
 - "Open in Terminal" (detected emulator) and an embedded VTE
-  terminal panel (F4) that follows the active tab's directory —
-  the injected `cd` waits for a clean prompt, so it never lands
-  inside half-typed input or a running foreground program
+  terminal per pane (F4): in a split view each side runs its own
+  shell following only its own directory; shells in background
+  tabs sleep until first shown — the injected `cd` waits for a
+  clean prompt, so it never lands inside half-typed input or a
+  running foreground program
 - System clipboard interop both ways (x-special/gnome-copied-files +
   text/uri-list); cut items ghost out, staged copies show a marker
 - Drag & drop: rows carry a gdk::FileList payload; drop = move,

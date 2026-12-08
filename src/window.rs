@@ -26,13 +26,6 @@ pub struct ValkyrieWindow {
     /// Live BrowserTab objects, indexed parallel to the notebook pages.
     tabs: Rc<RefCell<Vec<BrowserTab>>>,
     pub(crate) menu_actions: Rc<crate::window_actions::MenuActions>,
-    /// Vertical split wrapping the browser area; the bottom child is
-    /// the embedded terminal panel (View menu, F4).
-    vpaned: gtk4::Paned,
-    terminal_panel: Rc<crate::terminal_panel::TerminalPanel>,
-    /// The stored panel height is applied once on first show — before
-    /// the window is allocated there is no height to split from.
-    panel_pos_restored: std::cell::Cell<bool>,
     /// Self-reference keeping this object alive as long as the GTK
     /// window exists. Without it the Rc would drop right after
     /// `new()` returns and every weak upgrade (sidebar navigation,
@@ -84,19 +77,9 @@ impl ValkyrieWindow {
             .build();
         paned.set_resize_start_child(false);
 
-        // Embedded terminal: vertical split, file area on top, shell
-        // below. The terminal child keeps its pixel height on resize —
-        // only the file area grows/shrinks.
-        let terminal_panel = crate::terminal_panel::TerminalPanel::new();
-        let vpaned = gtk4::Paned::builder()
-            .orientation(gtk4::Orientation::Vertical)
-            .start_child(&paned)
-            .end_child(&terminal_panel.widget)
-            .build();
-        vpaned.set_resize_end_child(false);
-        terminal_panel
-            .widget
-            .set_visible(crate::settings::terminal_panel_visible());
+        // Embedded terminals live inside the panes (one shell per
+        // pane, following its own directory) — the window itself
+        // carries no terminal chrome.
 
         // Classic menu bar above the paned area.
         let menubar = gtk4::PopoverMenuBar::from_model(Some(&menubar::build_model()));
@@ -105,23 +88,17 @@ impl ValkyrieWindow {
             layout.add_css_class("elevated-frame");
         }
         layout.append(&menubar);
-        layout.append(&vpaned);
+        layout.append(&paned);
         window.set_child(Some(&layout));
 
         let this = Rc::new(Self {
             widget: window,
             notebook,
-            vpaned,
-            terminal_panel,
-            panel_pos_restored: std::cell::Cell::new(false),
             tabs: Rc::new(RefCell::new(Vec::new())),
             menu_actions: Rc::new(crate::window_actions::menu_actions()),
             keep_alive: RefCell::new(None),
             journal: Rc::new(crate::undo::Journal::new()),
         });
-
-        // Dragging the split handle stores the user-chosen height.
-        panel::watch_position(&this);
 
         // Self-keep-alive for the whole window lifetime: the Rc cycle
         // is broken when GTK destroys the window.
@@ -201,15 +178,11 @@ impl ValkyrieWindow {
                 this.update_tab_bar();
             }
         });
-        // Menu states and the terminal panel's working directory follow
-        // the active tab.
+        // Menu states follow the active tab.
         let weak = Rc::downgrade(&this);
         this.notebook.connect_switch_page(move |_, _, _| {
             if let Some(this) = weak.upgrade() {
                 this.sync_view_actions();
-                if let Some(tab) = this.active_tab() {
-                    this.terminal_panel.set_location(tab.location().as_ref());
-                }
             }
         });
 
@@ -279,29 +252,16 @@ impl ValkyrieWindow {
                 this.sync_view_actions();
             }
         });
-        // title_notify fires on every navigation (update_title calls it
-        // unconditionally) — reuse it to keep the embedded terminal in
-        // the active tab's directory.
+        // Terminals follow their own pane internally — no window-level
+        // location syncing exists anymore.
         let weak = Rc::downgrade(self);
-        tab.connect_title_notify(move |tab| {
-            if let Some(this) = weak.upgrade() {
-                let is_active = this
-                    .active_tab()
-                    .map(|a| a.widget == tab.widget)
-                    .unwrap_or(false);
-                if is_active {
-                    this.terminal_panel.set_location(tab.location().as_ref());
-                }
-            }
-        });
-        let weak = Rc::downgrade(self);
-        tab.file_view.connect_open_in_tab(move |file| {
+        tab.primary.file_view.connect_open_in_tab(move |file| {
             if let Some(this) = weak.upgrade() {
                 this.open_tab(Some(file));
             }
         });
         let weak = Rc::downgrade(self);
-        tab.file_view.connect_open_in_window(move |file| {
+        tab.primary.file_view.connect_open_in_window(move |file| {
             if let Some(this) = weak.upgrade() {
                 if let Some(app) = this.widget.application() {
                     let window = ValkyrieWindow::new(&app, Some(file));
@@ -314,7 +274,7 @@ impl ValkyrieWindow {
     /// A tab page arrived from another window (drag & drop): drop the
     /// handlers still pointing at the sending window and wire ours.
     fn adopt_tab(self: &Rc<Self>, tab: &BrowserTab) {
-        tab.file_view.clear_window_handlers();
+        tab.primary.file_view.clear_window_handlers();
         self.wire_tab(tab);
     }
 

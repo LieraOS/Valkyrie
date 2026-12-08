@@ -146,7 +146,7 @@ fn view_page(this: &Rc<ValkyrieWindow>) -> gtk4::Box {
             };
             crate::settings::set_view_mode(mode.as_str());
             if let Some(this) = weak.upgrade() {
-                this.for_each_tab(|tab| tab.set_view_mode(mode));
+                this.for_each_tab(|tab| tab.for_each_pane(|pane| pane.set_view_mode(mode)));
             }
         });
     }
@@ -164,7 +164,9 @@ fn view_page(this: &Rc<ValkyrieWindow>) -> gtk4::Box {
             let show = switch.is_active();
             crate::settings::set_show_hidden(show);
             if let Some(this) = weak.upgrade() {
-                this.for_each_tab(|tab| tab.set_show_hidden(show));
+                this.for_each_tab(|tab| {
+                    tab.for_each_pane(|pane| pane.file_view.set_show_hidden(show))
+                });
             }
         });
     }
@@ -332,7 +334,9 @@ fn sorting_page(this: &Rc<ValkyrieWindow>) -> gtk4::Box {
             let field = fields[dd.selected() as usize];
             crate::settings::set_sort_field(field.as_str());
             if let Some(this) = weak.upgrade() {
-                this.for_each_tab(|tab| tab.set_sort_field(field));
+                this.for_each_tab(|tab| {
+                    tab.for_each_pane(|pane| pane.file_view.set_sort_field(field))
+                });
             }
         });
     }
@@ -349,7 +353,9 @@ fn sorting_page(this: &Rc<ValkyrieWindow>) -> gtk4::Box {
             let desc = switch.is_active();
             crate::settings::set_sort_descending(desc);
             if let Some(this) = weak.upgrade() {
-                this.for_each_tab(|tab| tab.set_sort_descending(desc));
+                this.for_each_tab(|tab| {
+                    tab.for_each_pane(|pane| pane.file_view.set_sort_descending(desc))
+                });
             }
         });
     }

@@ -2,56 +2,22 @@
 // Valkyrie — the LieraOS file manager
 // Copyright (C) 2026 Jörg Schröder, LieraOS Project
 //
-// Window-level wiring for the embedded terminal panel: the toggle entry
-// point and the position watch that persists the user-chosen height.
-
-use std::rc::Rc;
-
-use gtk4::prelude::*;
+// Window-level entry point for the embedded terminal toggle. The
+// terminals themselves live inside the panes — one shell per pane,
+// following its own directory, so a split view shows one terminal
+// under each side. Visibility is a global setting applied to every
+// pane of every tab of the window at once.
 
 use super::ValkyrieWindow;
 
 impl ValkyrieWindow {
-    /// Show or hide the embedded terminal panel (View menu / F4 / the
-    /// panel's own close button). Persists the visibility, restores the
-    /// user-chosen height once the window has an allocation to split,
-    /// and points the shell at the active tab's directory.
+    /// Show or hide every pane's terminal (View menu / F4 / a panel's
+    /// own close button). Persists the visibility as the default for
+    /// future panes, tabs and windows.
     pub(crate) fn set_terminal_panel(&self, on: bool) {
-        self.terminal_panel.set_visible(on);
         crate::settings::set_terminal_panel_visible(on);
-        if !on {
-            return;
-        }
-
-        if !self.panel_pos_restored.replace(true) {
-            // Position counts from the top: allocation minus panel height.
-            let h = self.vpaned.height();
-            let want = crate::settings::terminal_panel_height();
-            if h > want {
-                self.vpaned.set_position(h - want);
-            }
-        }
-        if let Some(tab) = self.active_tab() {
-            self.terminal_panel.set_location(tab.location().as_ref());
-        }
+        self.for_each_tab(|tab| {
+            tab.for_each_pane(|pane| pane.set_terminal_visible(on));
+        });
     }
-}
-
-/// Persist the user-chosen panel height on every drag of the split
-/// handle. Only while the panel is shown — a hidden end child gets zero
-/// allocation and would otherwise overwrite the stored value.
-pub(crate) fn watch_position(this: &Rc<ValkyrieWindow>) {
-    let weak = Rc::downgrade(this);
-    this.vpaned.connect_position_notify(move |p| {
-        if let Some(this) = weak.upgrade() {
-            if !this.terminal_panel.widget.is_visible() {
-                return;
-            }
-            let h = p.height();
-            let pos = p.position();
-            if h > 0 && pos > 0 && pos < h {
-                crate::settings::set_terminal_panel_height(h - pos);
-            }
-        }
-    });
 }

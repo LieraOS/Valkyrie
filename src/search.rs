@@ -2,12 +2,14 @@
 // Valkyrie — the LieraOS file manager
 // Copyright (C) 2026 Jörg Schröder, LieraOS Project
 //
-// Recursive search (Ctrl+F / toolbar button): a SearchBar drops down
-// under the toolbar; typing runs a case-insensitive substring match
-// over the whole subtree on a worker thread. Hits stream into a
-// ListStore shown through the normal view pipeline, so thumbnails,
-// sorting and activation keep working. Every keystroke cancels the
-// previous enumeration via a shared Cancellable.
+// Recursive search (Ctrl+F / the pane's toolbar button): a SearchBar
+// drops down inside the pane it belongs to — in a split view each
+// pane carries its own independent search. Typing runs a
+// case-insensitive substring match over the whole subtree on a
+// worker thread. Hits stream into a ListStore shown through the
+// normal view pipeline, so thumbnails, sorting and activation keep
+// working. Every keystroke cancels the previous enumeration via a
+// shared Cancellable.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,7 +18,7 @@ use std::time::Duration;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 
-use crate::browser_tab::BrowserTab;
+use crate::pane_view::PaneView;
 use crate::file_object::FileObject;
 use crate::view_model::ATTRIBUTES;
 
@@ -97,23 +99,29 @@ impl SearchUi {
     }
 }
 
-/// Wire the search entry to the tab's view. Called once per tab.
-pub fn wire(tab: &BrowserTab, ui: &SearchUi) {
+/// Wire the pane's own search entry to its own view. Called once per
+/// pane — the search belongs to the pane, nothing here is shared or
+/// delegated. `pane` is held weakly so a collapsed split pane drops
+/// its closures with itself.
+pub fn wire_pane(pane: &std::rc::Rc<PaneView>) {
+    let ui = &pane.search_ui;
     // Keystrokes debounce into a fresh recursive search.
     {
         let entry = ui.entry.clone();
         entry.connect_search_changed({
-            let tab = tab.clone();
+            let pane = std::rc::Rc::downgrade(pane);
             let ui = ui.clone();
             move |entry| {
                 let query = entry.text().to_string();
                 let gen = ui.generation.get() + 1;
                 ui.generation.set(gen);
-                let tab = tab.clone();
+                let pane = pane.clone();
                 let ui2 = ui.clone();
                 glib::timeout_add_local(Duration::from_millis(DEBOUNCE_MS), move || {
                     if ui2.generation.get() == gen {
-                        run_query(&tab, &ui2, &query);
+                        if let Some(pane) = pane.upgrade() {
+                            run_query(&pane, &ui2, &query);
+                        }
                     }
                     glib::ControlFlow::Break
                 });
@@ -133,30 +141,32 @@ pub fn wire(tab: &BrowserTab, ui: &SearchUi) {
     {
         let bar = ui.bar.clone();
         bar.connect_search_mode_enabled_notify({
-            let tab = tab.clone();
+            let pane = std::rc::Rc::downgrade(pane);
             let ui = ui.clone();
             move |bar| {
                 if bar.is_search_mode() || ui.suppress.get() || !ui.searching.get() {
                     return;
                 }
                 ui.cancel_running();
-                tab.active_view().leave_search();
+                if let Some(pane) = pane.upgrade() {
+                    pane.file_view.leave_search();
+                }
             }
         });
     }
 }
 
-/// Start (or reset) a recursive search for `query` below the tab's
+/// Start (or reset) a recursive search for `query` below the pane's
 /// current location. An empty query restores the directory listing.
-fn run_query(tab: &BrowserTab, ui: &SearchUi, query: &str) {
+fn run_query(pane: &PaneView, ui: &SearchUi, query: &str) {
     if let Some(c) = ui.cancel.borrow_mut().take() {
         c.cancel();
     }
-    let Some(root) = tab.location() else { return };
+    let Some(root) = pane.location() else { return };
 
     if query.is_empty() {
         if ui.searching.replace(false) {
-            tab.active_view().leave_search();
+            pane.file_view.leave_search();
         }
         return;
     }
@@ -165,7 +175,7 @@ fn run_query(tab: &BrowserTab, ui: &SearchUi, query: &str) {
     // Fresh result store swapped into the views immediately — hits
     // stream in live and the status bar reports the growing count.
     let store = gio::ListStore::new::<FileObject>();
-    tab.active_view().show_search_results(&store);
+    pane.file_view.show_search_results(&store);
 
     let (tx, rx) = std::sync::mpsc::channel::<Msg>();
     let cancel = gio::Cancellable::new();

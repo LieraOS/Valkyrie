@@ -130,6 +130,19 @@ impl TerminalPanel {
         // presses, pastes and our own feeds alike. Use it to keep
         // `line_dirty` current: any bytes that do not clear the line
         // might be edit-buffer content.
+        // Deferred spawn: with per-pane terminals every pane of every
+        // tab owns a panel — spawning them all at construction would
+        // pile up idle shells for never-shown background tabs. The
+        // shell starts when the panel is visible AND actually mapped.
+        let weak = Rc::downgrade(&this);
+        this.widget.connect_map(move |_| {
+            if let Some(this) = weak.upgrade() {
+                if this.widget.is_visible() && !this.alive.get() && !this.spawning.get() {
+                    this.spawn();
+                }
+            }
+        });
+
         let weak = Rc::downgrade(&this);
         this.term.connect_commit(move |_, text, _| {
             let Some(this) = weak.upgrade() else { return };
@@ -148,18 +161,21 @@ impl TerminalPanel {
         this
     }
 
-    /// Show/hide the panel. Showing spawns the shell lazily and moves
-    /// keyboard focus into the terminal.
+    /// Show/hide the panel. Showing spawns the shell lazily — but only
+    /// once the widget is really mapped, so background tabs never hold
+    /// live shells — and moves keyboard focus into the terminal.
     pub fn set_visible(&self, on: bool) {
         self.widget.set_visible(on);
         if !on {
             return;
         }
-        if !self.alive.get() && !self.spawning.get() {
+        if self.widget.is_mapped() && !self.alive.get() && !self.spawning.get() {
             self.spawn();
         }
-        self.sync_location();
-        self.term.grab_focus();
+        if self.widget.is_mapped() {
+            self.sync_location();
+            self.term.grab_focus();
+        }
     }
 
     /// Directory the panel should track. Remote locations without a
@@ -167,7 +183,11 @@ impl TerminalPanel {
     pub fn set_location(&self, location: Option<&gio::File>) {
         *self.dir.borrow_mut() = location.cloned();
         self.sync_location();
-        if self.widget.is_visible() && !self.alive.get() && !self.spawning.get() {
+        if self.widget.is_visible()
+            && self.widget.is_mapped()
+            && !self.alive.get()
+            && !self.spawning.get()
+        {
             self.spawn();
         }
     }

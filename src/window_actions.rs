@@ -163,7 +163,7 @@ pub(crate) fn install(this: &Rc<ValkyrieWindow>) {
     });
     action(&group, "search", this, |this| {
         if let Some(tab) = this.active_tab() {
-            tab.search_ui.activate();
+            tab.active_pane_view().search_ui.activate();
         }
     });
     action(&group, "undo", this, |this| {

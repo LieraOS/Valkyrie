@@ -2,8 +2,11 @@
 // Valkyrie — the LieraOS file manager
 // Copyright (C) 2026 Jörg Schröder, LieraOS Project
 //
-// One browser tab: navigation toolbar, breadcrumb pathbar, location
-// entry, the file view stack and a status bar with history management.
+// One browser tab: a horizontal paned holding one or two fully
+// self-contained PaneViews (see pane_view.rs), the shared status bar
+// with the zoom slider and the enumeration-error banner. The tab owns
+// no navigation or view state of its own — every tab-level operation
+// (menu actions, shortcuts) delegates to the ACTIVE pane.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,35 +25,23 @@ mod status_text;
 
 use crate::file_view::FileView;
 use crate::i18n::tr;
-use crate::pathbar::Pathbar;
+use crate::pane_view::PaneView;
 
 /// Everything that lives inside a single notebook page.
 #[derive(Clone)]
 pub struct BrowserTab {
     pub widget: gtk4::Box,
-    /// pub(crate): the wiring modules (navigation, zoom) are sibling
-    /// files that operate on these internals.
-    pub(crate) file_view: FileView,
-    pub(crate) pathbar: Pathbar,
-    pub(crate) location_entry: gtk4::Entry,
-    /// View switcher: icons, list, compact — the pressed button
-    /// shows the active mode at a glance.
-    pub(crate) view_switcher: [gtk4::ToggleButton; 3],
+    /// The primary pane — always present, occupying the paned's start
+    /// slot. Structurally identical to the secondary pane.
+    pub(crate) primary: Rc<PaneView>,
     pub(crate) status: gtk4::Label,
-    /// Zoom slider in the status row; `zoom_loading` suppresses the
-    /// write-back while a per-directory value is being applied.
+    /// Zoom slider in the status row; acts on the active pane.
+    /// `zoom_loading` suppresses the write-back while a per-directory
+    /// value is being applied.
     pub(crate) zoom_scale: gtk4::Scale,
     pub(crate) zoom_loading: Rc<Cell<bool>>,
-    pub(crate) back_button: gtk4::Button,
-    pub(crate) forward_button: gtk4::Button,
-    /// Ctrl+F search bar; deactivated on every navigation.
-    pub(crate) search_ui: crate::search::SearchUi,
-    pub(crate) title: Rc<RefCell<String>>,
-    pub(crate) title_notify: TitleCallbacks,
-    pub(crate) back_stack: Rc<RefCell<Vec<gio::File>>>,
-    pub(crate) forward_stack: Rc<RefCell<Vec<gio::File>>>,
-    /// Split view (F3): the horizontal paned hosting the primary view
-    /// plus — while split — a secondary PaneView.
+    /// Split view (F3): the horizontal paned hosting the primary pane
+    /// plus — while split — a secondary one.
     pub(crate) split_paned: gtk4::Paned,
     /// Banner shown when directory enumeration fails (e.g. no read
     /// permission) — replaces the misleadingly empty view.
@@ -58,11 +49,16 @@ pub struct BrowserTab {
     /// The banner's message label — kept beside the banner so
     /// `set_enum_error` can retext it for each new failure.
     pub(crate) error_label: gtk4::Label,
-    /// Rc-shared like title/back_stack: BrowserTab is cloned freely
+    pub(crate) title: Rc<RefCell<String>>,
+    pub(crate) title_notify: TitleCallbacks,
+    /// Forwarded option-change notifications of both panes — the
+    /// menubar resyncs through these.
+    pub(crate) options_notify: Rc<RefCell<Vec<Box<dyn Fn()>>>>,
+    /// Rc-shared like title: BrowserTab is cloned freely
     /// (action handlers, callbacks) and every clone must observe the
     /// same split state — a per-clone cell would drop the pane with
     /// the temporary clone that toggled it.
-    pub(crate) secondary: Rc<RefCell<Option<Rc<crate::pane_view::PaneView>>>>,
+    pub(crate) secondary: Rc<RefCell<Option<Rc<PaneView>>>>,
     pub(crate) active_pane: Rc<Cell<split::ActivePane>>,
 }
 
@@ -71,79 +67,7 @@ impl BrowserTab {
     pub fn new(location: &gio::File) -> Self {
         let container = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
-        // --- Navigation toolbar: back, forward, up, pathbar, view toggle ---
-        let toolbar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        toolbar.add_css_class("toolbar");
-
-        let back = nav_button("go-previous-symbolic", &tr("Back"));
-        let forward = nav_button("go-next-symbolic", &tr("Forward"));
-        let up = nav_button("go-up-symbolic", &tr("Go to parent folder"));
-        toolbar.append(&back);
-        toolbar.append(&forward);
-        toolbar.append(&up);
-
-        let location_entry = gtk4::Entry::builder().hexpand(true).visible(false).build();
-        let pathbar = Pathbar::new(location);
-        // Deep paths produce many segment buttons — without the
-        // scroller the toolbar's minimum width grows past a usable
-        // window size and the whole view clips instead of reflowing.
-        let path_scroll = gtk4::ScrolledWindow::builder()
-            .child(&pathbar.widget)
-            .hscrollbar_policy(gtk4::PolicyType::Automatic)
-            .vscrollbar_policy(gtk4::PolicyType::Never)
-            .propagate_natural_height(true)
-            .build();
-        // Keep the current (rightmost) segment visible as the bar grows.
-        path_scroll.hadjustment().connect_changed(|a| {
-            a.set_value(a.upper() - a.page_size());
-        });
-        let path_stack = gtk4::Stack::builder()
-            .transition_type(gtk4::StackTransitionType::Crossfade)
-            .build();
-        path_stack.add_named(&path_scroll, Some("path"));
-        path_stack.add_named(&location_entry, Some("entry"));
-        path_stack.set_hexpand(true);
-        toolbar.append(&path_stack);
-
-        // Three linked toggle buttons — the pressed one marks the
-        // active renderer without opening a menu.
-        let view_switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        view_switcher.add_css_class("linked");
-        let b_icons = gtk4::ToggleButton::builder()
-            .icon_name("view-grid-symbolic")
-            .tooltip_text(tr("Icon View"))
-            .build();
-        let b_list = gtk4::ToggleButton::builder()
-            .icon_name("view-list-symbolic")
-            .tooltip_text(tr("List View"))
-            .group(&b_icons)
-            .build();
-        let b_compact = gtk4::ToggleButton::builder()
-            .icon_name("view-compact-symbolic")
-            .tooltip_text(tr("Compact View"))
-            .group(&b_icons)
-            .build();
-        view_switcher.append(&b_icons);
-        view_switcher.append(&b_list);
-        view_switcher.append(&b_compact);
-        toolbar.append(&view_switcher);
-
-        // Search toggle mirrors the search bar's visibility both ways.
-        let search_ui = crate::search::SearchUi::new();
-        let search_toggle = gtk4::ToggleButton::builder()
-            .icon_name("edit-find-symbolic")
-            .tooltip_text(tr("Search"))
-            .build();
-        search_toggle
-            .bind_property("active", &search_ui.bar, "search-mode-enabled")
-            .bidirectional()
-            .sync_create()
-            .build();
-        toolbar.append(&search_toggle);
-        container.append(&toolbar);
-        container.append(&search_ui.bar);
-
-        // Enumeration-error banner: hidden until the directory model
+        // Enumeration-error banner: hidden until a directory model
         // reports a failed listing (e.g. no read permission) — a
         // successful pass hides it again.
         let error_banner = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -166,20 +90,13 @@ impl BrowserTab {
         error_banner.append(&error_close);
         container.append(&error_banner);
 
-        // --- File views ---
-        // The stack's pages are scrollable widgets inside their own
-        // ScrolledWindows (see file_view.rs): no outer scroller here —
-        // nested scrolled containers break GTK's height negotiation
-        // and make large directories lay out rows across a fake
-        // inflated height.
-        let file_view = FileView::new(location);
-        file_view.widget.set_hexpand(true);
-        file_view.widget.set_vexpand(true);
-        // The primary view always occupies the start slot; set_split
-        // drops the secondary pane into the end slot (F3).
+        // --- The panes ---
+        let primary = PaneView::new(location);
+        primary.widget.set_hexpand(true);
         let split_paned = gtk4::Paned::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .start_child(&file_view.widget)
+            .start_child(&primary.widget)
+            .vexpand(true)
             .build();
         split_paned.set_resize_start_child(true);
         split_paned.set_resize_end_child(true);
@@ -196,10 +113,8 @@ impl BrowserTab {
         status.add_css_class("dim-label");
         status.set_hexpand(true);
 
-        // Zoom slider in the status row — per-directory
-        // size persisted in GVFS metadata, fallback in GSettings.
-        // The value is not drawn (a permanent readout would make the
-        // bar taller); zoom.rs keeps the current level in the tooltip.
+        // Zoom slider in the status row — per-directory size of the
+        // ACTIVE pane, persisted in the private ini store.
         let zoom_scale = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 16.0, 320.0, 8.0);
         zoom_scale.set_width_request(140);
         zoom_scale.set_valign(gtk4::Align::Center);
@@ -212,94 +127,134 @@ impl BrowserTab {
 
         let tab = Self {
             widget: container,
-            file_view,
-            pathbar,
-            location_entry,
-            view_switcher: [b_icons.clone(), b_list.clone(), b_compact.clone()],
+            primary,
             status,
             zoom_scale: zoom_scale.clone(),
             zoom_loading: Rc::new(Cell::new(false)),
-            back_button: back.clone(),
-            forward_button: forward.clone(),
-            search_ui: search_ui.clone(),
-            title: Rc::new(RefCell::new(String::new())),
-            title_notify: Rc::new(RefCell::new(Vec::new())),
-            back_stack: Rc::new(RefCell::new(Vec::new())),
-            forward_stack: Rc::new(RefCell::new(Vec::new())),
             split_paned,
             error_banner,
             error_label,
+            title: Rc::new(RefCell::new(String::new())),
+            title_notify: Rc::new(RefCell::new(Vec::new())),
+            options_notify: Rc::new(RefCell::new(Vec::new())),
             secondary: Rc::new(RefCell::new(None)),
             active_pane: Rc::new(Cell::new(split::ActivePane::Primary)),
         };
 
-        crate::navigation::wire(&tab, &back, &forward, &up, &path_stack);
-        crate::navigation::wire_view_switcher(&tab, [&b_icons, &b_list, &b_compact]);
         crate::zoom::wire(&tab, &zoom_scale);
-        crate::search::wire(&tab, &search_ui);
+        tab.wire_pane_signals(&tab.primary.clone());
+        crate::navigation::wire_side_buttons(&tab);
 
-        // Refresh the status bar whenever enumeration produces rows
-        // and whenever the selection changes in either view.
-        let tab2 = tab.clone();
-        tab.file_view
-            .connect_count_notify(move |_| tab2.update_status());
-        let tab2 = tab.clone();
-        tab.file_view
-            .connect_selection_notify(move || tab2.update_status());
-        // Mode/sort/hidden switches can change what the status line
-        // must show (e.g. the other view's selection becomes active).
-        let tab2 = tab.clone();
-        tab.file_view
-            .connect_options_notify(move || tab2.update_status());
-        // Enumeration failures show the banner; a later successful
-        // pass (None) hides it again.
-        {
-            let tab2 = tab.clone();
-            tab.file_view
-                .connect_error_notify(move |err| tab2.set_enum_error(err));
-        }
-
-        tab.navigate_to(location);
+        // The pane already navigated during its own construction —
+        // only the tab chrome still needs its first paint.
+        tab.update_title();
+        tab.update_status();
         tab
     }
 
-    /// Navigate to `location`, recording history. While the secondary
-    /// pane is focused it owns the navigation instead.
-    pub fn navigate_to(&self, location: &gio::File) {
-        if let Some(pane) = self.secondary_if_active() {
-            pane.navigate_to(location);
-            return;
-        }
-        // Push the current location before switching away from it.
-        if let Some(current) = self.file_view.location() {
-            if current != *location {
-                self.back_stack.borrow_mut().push(current);
-                self.forward_stack.borrow_mut().clear();
+    /// Shared per-pane signal plumbing: interactions mark the pane
+    /// active, navigation and model changes refresh the tab chrome.
+    /// Runs for the primary at construction and for the secondary
+    /// when the split opens.
+    pub(crate) fn wire_pane_signals(&self, pane: &Rc<PaneView>) {
+        let which = if std::ptr::eq(
+            Rc::as_ptr(pane).cast::<u8>(),
+            Rc::as_ptr(&self.primary).cast::<u8>(),
+        ) {
+            split::ActivePane::Primary
+        } else {
+            split::ActivePane::Secondary
+        };
+        let tab = self.clone();
+        pane.connect_interact_notify(move || {
+            if tab.active_pane.get() != which {
+                tab.active_pane.set(which);
+                tab.refresh_after_pane_change();
+                crate::zoom::sync_scale(&tab);
+                // Menu states mirror the active pane — a pane switch
+                // changes what they must display even when nothing
+                // else moved.
+                for f in tab.options_notify.borrow().iter() {
+                    f();
+                }
             }
-        }
-        self.show_location(location);
+        });
+        let tab = self.clone();
+        pane.connect_nav_notify(move || {
+            // A stale error banner must not bleed into the new
+            // location — its model reports success/failure on its own.
+            tab.error_banner.set_visible(false);
+            tab.error_label.set_text("");
+            tab.refresh_after_pane_change();
+            // Navigation re-reads the directory zoom — the slider
+            // follows when the navigating pane is the active one.
+            if tab.active_pane.get() == which {
+                crate::zoom::sync_scale(&tab);
+            }
+        });
+        let tab = self.clone();
+        pane.file_view.connect_count_notify(move |_| {
+            tab.update_status();
+        });
+        let tab = self.clone();
+        pane.file_view.connect_selection_notify(move || {
+            tab.update_status();
+        });
+        let tab = self.clone();
+        pane.file_view.connect_options_notify(move || {
+            tab.update_status();
+        });
+        // Enumeration failures get the same banner in both panes —
+        // one shared error channel per tab.
+        let tab = self.clone();
+        pane.file_view
+            .connect_error_notify(move |err| tab.set_enum_error(err));
+        // Option changes in any pane resync the window's menu states.
+        let tab = self.clone();
+        pane.file_view.connect_options_notify(move || {
+            for f in tab.options_notify.borrow().iter() {
+                f();
+            }
+        });
     }
 
-    /// Navigate without touching history (back/forward reuse this).
-    pub(crate) fn show_location(&self, location: &gio::File) {
-        // An open search ends on every navigation — the new location
-        // loads its own directory model.
-        self.search_ui.deactivate();
-        // A stale error banner must not bleed into the new location —
-        // its model reports success/failure on its own.
-        self.error_banner.set_visible(false);
-        self.error_label.set_text("");
-        self.file_view.set_location(location);
-        self.pathbar.set_location(location);
-        self.update_title();
-        self.update_nav_sensitivity();
-        self.update_status();
-        crate::zoom::load(self, location);
+    /// Navigate to `location`, recording history — on the active pane.
+    pub fn navigate_to(&self, location: &gio::File) {
+        self.active_pane_view().navigate_to(location);
+    }
+
+    /// The pane currently owning tab-level operations — the primary
+    /// unless the secondary exists and is active.
+    pub(crate) fn active_pane_view(&self) -> Rc<PaneView> {
+        if self.active_pane.get() == split::ActivePane::Secondary {
+            if let Some(pane) = self.secondary.borrow().as_ref() {
+                return pane.clone();
+            }
+        }
+        self.primary.clone()
+    }
+
+    /// The FileView of the currently focused pane.
+    pub(crate) fn active_view(&self) -> FileView {
+        self.active_pane_view().file_view.clone()
+    }
+
+    /// Run `f` on each existing pane — explicit app-wide applications
+    /// (the preferences dialog) go through this.
+    pub(crate) fn for_each_pane(&self, f: impl Fn(&Rc<PaneView>)) {
+        f(&self.primary);
+        if let Some(pane) = self.secondary.borrow().as_ref() {
+            f(pane);
+        }
+    }
+
+    /// Run `f` on each pane's FileView — refresh both panes.
+    pub(crate) fn for_each_view(&self, f: impl Fn(&FileView)) {
+        self.for_each_pane(|p| f(&p.file_view));
     }
 
     /// Show or hide the enumeration-error banner: `Some(err)` after a
-    /// failed listing, `None` after a successful one. Shared between
-    /// the primary view and — while split — the secondary pane.
+    /// failed listing, `None` after a successful one.
     pub(crate) fn set_enum_error(&self, err: Option<&glib::Error>) {
         match err {
             Some(e) => {
@@ -315,7 +270,7 @@ impl BrowserTab {
         }
     }
 
-    /// Tab header text: the basename of the current folder.
+    /// Tab header text: the basename of the active pane's folder.
     pub fn title(&self) -> String {
         self.title.borrow().clone()
     }
@@ -325,63 +280,45 @@ impl BrowserTab {
         self.title_notify.borrow_mut().push(Box::new(f));
     }
 
-    /// Focus the text location entry (Ctrl+L).
+    /// Focus the active pane's text location entry (Ctrl+L).
     pub fn focus_location_entry(&self) {
-        self.location_entry
-            .set_text(&self.location().map(|f| display_uri(&f)).unwrap_or_default());
-        self.location_entry.set_visible(true);
-        self.location_entry.grab_focus();
-        self.location_entry.select_region(0, -1);
+        self.active_pane_view().focus_location_entry();
     }
 
-    /// Current directory shown in this tab — the focused pane's folder
-    /// while split.
+    /// Current directory of the focused pane.
     pub fn location(&self) -> Option<gio::File> {
-        self.secondary_if_active()
-            .and_then(|p| p.location())
-            .or_else(|| self.file_view.location())
+        self.active_pane_view().location()
     }
 
-    /// Flip hidden-file visibility for this tab (Ctrl+H); persisted.
-    /// Applies to both panes — view options are shared, only location,
-    /// history and selection are per-pane.
+    /// Flip hidden-file visibility on the active pane (Ctrl+H);
+    /// the choice persists as the default for new panes.
     pub fn toggle_hidden(&self) {
-        let show = !self.file_view.show_hidden();
-        self.for_each_view(|v| v.set_show_hidden(show));
+        let view = self.active_view();
+        view.set_show_hidden(!view.show_hidden());
     }
 
-    // --- Accessors used by the menubar actions -----------------------
+    // --- Accessors used by the menubar actions: active pane --------
 
-    /// Switch view mode through the switcher so the pressed button
-    /// and the shown renderer always agree.
+    /// Switch the active pane's view mode through its own switcher.
     pub fn set_view_mode(&self, mode: crate::file_view::ViewMode) {
-        let idx = match mode {
-            crate::file_view::ViewMode::Icons => 0,
-            crate::file_view::ViewMode::List => 1,
-            crate::file_view::ViewMode::Compact => 2,
-        };
-        if !self.view_switcher[idx].is_active() {
-            self.view_switcher[idx].set_active(true);
-        } else {
-            self.for_each_view(|v| v.set_view_mode(mode));
-        }
+        self.active_pane_view().set_view_mode(mode);
     }
 
-    /// Which renderer is currently shown.
+    /// Which renderer the active pane currently shows.
     pub fn view_mode(&self) -> crate::file_view::ViewMode {
-        self.file_view.view_mode()
+        self.active_view().view_mode()
     }
 
     pub fn show_hidden(&self) -> bool {
-        self.file_view.show_hidden()
+        self.active_view().show_hidden()
     }
 
     pub fn sort_field(&self) -> crate::view_model::SortField {
-        self.file_view.sort_field()
+        self.active_view().sort_field()
     }
 
     pub fn sort_descending(&self) -> bool {
-        self.file_view.sort_descending()
+        self.active_view().sort_descending()
     }
 
     /// Files currently selected in the focused pane's view.
@@ -398,8 +335,8 @@ impl BrowserTab {
         self.active_view().select_all();
     }
 
-    /// Re-enumerate the current directory (F5) — refreshes both
-    /// panes as a diff into their live stores instead of a rebuild.
+    /// Re-enumerate both panes (F5) — refreshes as a diff into their
+    /// live stores instead of a rebuild.
     pub fn reload(&self) {
         self.for_each_view(|v| v.refresh());
     }
@@ -419,27 +356,30 @@ impl BrowserTab {
     }
 
     /// Forward view-option changes so the menubar can resync states.
+    /// Fired when ANY pane's options change — the sync reads the
+    /// active pane, which is the state the menu must reflect.
     pub fn connect_options_notify<F: Fn() + 'static>(&self, f: F) {
-        self.file_view.connect_options_notify(f);
+        self.options_notify.borrow_mut().push(Box::new(f));
     }
 
-    /// Setters used by the stateful menubar actions — shared options,
-    /// applied to every pane.
+    /// Menubar setters — act on the active pane, matching what the
+    /// menu state displays. The preferences dialog uses
+    /// `for_each_pane` instead when it wants app-wide application.
     pub fn set_show_hidden(&self, show: bool) {
-        self.for_each_view(|v| v.set_show_hidden(show));
+        self.active_view().set_show_hidden(show);
     }
 
     pub fn set_sort_field(&self, field: crate::view_model::SortField) {
-        self.for_each_view(|v| v.set_sort_field(field));
+        self.active_view().set_sort_field(field);
     }
 
     pub fn set_sort_descending(&self, descending: bool) {
-        self.for_each_view(|v| v.set_sort_descending(descending));
+        self.active_view().set_sort_descending(descending);
     }
 
-    /// Icon size applies to every pane — the zoom slider is shared.
+    /// Icon size of the active pane — the zoom slider is tab-level.
     pub(crate) fn set_icon_size(&self, px: i32) {
-        self.for_each_view(|v| v.set_icon_size(px));
+        self.active_view().set_icon_size(px);
     }
 
     fn update_title(&self) {
@@ -464,20 +404,4 @@ pub fn open_with_default(file: &gio::File) {
     // launch_default_for_uri resolves the handler for the file's URI
     // scheme and mime type itself — no explicit AppInfo query needed.
     let _ = gio::AppInfo::launch_default_for_uri(&file.uri(), None::<&gio::AppLaunchContext>);
-}
-
-/// Render a gio::File for the location entry: local paths stay paths,
-/// virtual locations keep their URI.
-fn display_uri(file: &gio::File) -> String {
-    file.path()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| file.uri().to_string())
-}
-
-/// Small helper for identical navigation buttons.
-fn nav_button(icon: &str, tooltip: &str) -> gtk4::Button {
-    gtk4::Button::builder()
-        .icon_name(icon)
-        .tooltip_text(tooltip)
-        .build()
 }

@@ -35,9 +35,12 @@ darunter, nur GTK4, GIO und Rust.
   klappt beim Überfahren mit der Maus nach unten auf, ohne das
   Layout zu verschieben; natürliche Dateinamen-Sortierung
   (file_2 < file_10)
-- Geteilte Ansicht (F3): zwei unabhängige Panes pro Tab, jeweils mit
-  eigener Historie und Breadcrumb; „In andere Ansicht kopieren/
-  verschieben" in den Zeilenmenüs
+- Geteilte Ansicht (F3): zwei vollständig symmetrische, unabhängige
+  Panes pro Tab — jedes Pane trägt eigene Historie, Brotkrume,
+  Ansichten-Umschalter, Suchleiste und eigenes eingebettetes Terminal,
+  sodass jedes Bedienelement sichtbar zu dem Pane gehört, auf das es
+  wirkt, und beide Seiten pixelgenau ausgerichtet sind;
+  „In andere Ansicht kopieren/verschieben" im Zeilenmenü
 - Breadcrumb-Pfadleiste, Strg+L-Ortseingabe, Zurück/Vorwärts/Hoch,
   Maus-Seitentasten 8/9
 - Rekursive Suche (Strg+F): Groß-/Kleinschreibung-insensitiv im
@@ -95,10 +98,12 @@ darunter, nur GTK4, GIO und Rust.
 - „Als Administrator öffnen" via gvfsd-admin + pkexec-Polkit-
   Abfrage; erhöhte Fenster bekommen einen roten Rahmen
 - „Im Terminal öffnen" (erkanntes Emulator-Programm) und ein
-  eingebettetes VTE-Terminal-Panel (F4), das dem Ordner des aktiven
-  Tabs folgt — das injizierte `cd` wartet auf einen sauberen Prompt
-  und landet nie mitten in halb getippter Eingabe oder einem
-  laufenden Vordergrund-Programm
+  eingebettetes VTE-Terminal pro Pane (F4): in geteilter Ansicht läuft
+  jede Seite ihre eigene Shell, die nur ihrem eigenen Ordner folgt;
+  Shells in Hintergrund-Tabs ruhen bis zum ersten Sichtbarwerden —
+  das eingespeiste `cd` wartet auf eine saubere Eingabezeile und
+  landet nie in halb getipptem Text oder einem laufenden Vordergrund-
+  programm
 - System-Zwischenablage in beide Richtungen
   (x-special/gnome-copied-files + text/uri-list); ausgeschnittene
   Einträge werden geghostet, bereitgestellte Kopien zeigen eine
