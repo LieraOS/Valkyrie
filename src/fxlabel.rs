@@ -1,4 +1,4 @@
-// Copyright (C) Jörg Schröder
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //! valkyrie — animated filename label
 //!
 //! A GtkWidget that renders text through an animated effect:

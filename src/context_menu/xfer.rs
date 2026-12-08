@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Cross-pane transfer entries for the row context menu: "Copy to Other
 // Pane" / "Move to Other Pane", shown only while the owning tab is

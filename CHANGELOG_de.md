@@ -740,3 +740,12 @@
       Mount des Automounters, bevor ein Fehler gezeigt wird.
 - `fxlabel.rs`/`fxcfg.rs`: weitere Effekt-Modi
   (Regenbogen-Zyklus, Typewriter) denkbar.
+- Hintergrundbild-Import: „Als Hintergrundbild verwenden" kopiert
+  das Bild jetzt zuerst nach ~/.local/share/backgrounds — wie
+  ragnar-settings —, damit Löschen oder Verschieben der
+  Originaldatei den Desktop-Hintergrund nicht zerstört. Die
+  vermessene Architektur brauchte keinen Weiterleitungs-Umbau:
+  swaybg rendert über das neutrale Layer-Shell-Protokoll unter
+  labwc wie Odin, ragnar-wallpaper überwacht den GSettings-
+  Schlüssel — die befürchtete Doppelung existierte nie.
+

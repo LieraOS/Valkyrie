@@ -1,4 +1,4 @@
-// Copyright (C) Jörg Schröder
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //! valkyrie — filename effect configuration
 //!
 //! Parses ~/.config/ragnar-settings/font-effects.ini [names] —

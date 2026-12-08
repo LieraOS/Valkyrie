@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Per-pair sync state: a journal of what BOTH trees looked like after
 // the last sync run. Without it a two-way sync cannot tell "file

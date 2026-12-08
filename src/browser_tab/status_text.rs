@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Pure status-line formatting for the browser tab footer: total row
 // count, and while a selection is active the marked item count plus

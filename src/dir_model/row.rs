@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Row-level updates: one debounced timer per touched path, firing an
 // async query_info whose result upserts or removes exactly one row.

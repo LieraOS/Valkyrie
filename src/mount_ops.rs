@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Async volume/mount operations for the sidebar device rows:
 // mount a volume, unmount or eject a mounted one. All three run

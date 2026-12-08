@@ -641,3 +641,11 @@
       in-flight mount before showing an error.
 - `fxlabel.rs`/`fxcfg.rs`: more effect modes
   (rainbow cycle, typewriter) possible.
+- Wallpaper import: "Use as wallpaper" now copies the image into
+  ~/.local/share/backgrounds first — mirroring ragnar-settings —
+  so deleting or moving the original file never kills the desktop
+  background. The measured architecture needed no forwarding
+  redesign: swaybg renders via the neutral layer-shell protocol
+  under both labwc and Odin, ragnar-wallpaper watches the
+  gsettings key — the feared duplication never existed.
+

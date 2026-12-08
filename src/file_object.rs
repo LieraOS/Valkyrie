@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // GObject wrapper around a (gio::File, gio::FileInfo) pair. GTK4 list
 // widgets can only display GObjects, so every directory entry shown in

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Valkyrie — the LieraOS file manager
-// Copyright (C) 2026 Jörg Schröder, LieraOS Project
+// Copyright (C) 2022-2026 Jörg Schröder, LieraOS Project
 //
 // Right-click menu for file rows and the view background. Row entries
 // cover the standard actions (open, terminal here, administrator,
@@ -443,7 +443,11 @@ fn is_local_image(file: &gio::File) -> bool {
 
 /// Set the image as the desktop background: the ragnar daemon
 /// watches org.gnome.desktop.background and relaunches swaybg on
-/// every change — a gsettings write is all this needs.
+/// every change — a gsettings write is all this needs. The image
+/// is first imported into the user wallpaper dir
+/// (~/.local/share/backgrounds), mirroring ragnar-settings, so
+/// deleting or moving the original file never kills the
+/// background.
 fn set_wallpaper(file: &gio::File) {
     let Some(path) = file.path() else { return };
     // Guard the lookup: on systems without the schema
@@ -457,10 +461,27 @@ fn set_wallpaper(file: &gio::File) {
     {
         return;
     }
-    let uri = format!("file://{}", path.to_string_lossy());
+    let uri = format!("file://{}", import_wallpaper(&path).unwrap_or(path).to_string_lossy());
     let s = gio::Settings::new("org.gnome.desktop.background");
     let _ = s.set_string("picture-uri", &uri);
     let _ = s.set_string("picture-uri-dark", &uri);
+}
+
+/// Copy a user-picked image into the user wallpaper dir, exactly
+/// like ragnar-settings' import: same XDG data dir, original file
+/// name, no copy when the file already lives there. Returns the
+/// destination path; `None` when the copy fails — the caller then
+/// falls back to the original path so the feature still works.
+fn import_wallpaper(src: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut dir = gtk4::glib::user_data_dir();
+    dir.push("backgrounds");
+    let _ = std::fs::create_dir_all(&dir);
+    let name = src.file_name()?.to_string_lossy().to_string();
+    let dst = dir.join(name);
+    if src != dst {
+        std::fs::copy(src, &dst).ok()?;
+    }
+    Some(dst)
 }
 
 /// Open the directory in a fresh Valkyrie instance running as root.
