@@ -83,11 +83,11 @@ pub fn attach(
         move |gesture, sx, sy| {
             // The row DragSource claims sequences that start on a
             // cell before we ever get here — but verify anyway: a
-            // press on a cell, the scrollbar or a popover must never
+            // press on a row, the scrollbar or a popover must never
             // become a band.
             if let Some(picked) = overlay.pick(sx, sy, gtk4::PickFlags::DEFAULT) {
-                let bg = is_background(&picked, &state.borrow().view);
-                if !bg {
+                let zone = crate::view_rows::zone(&picked, &state.borrow().view);
+                if zone != crate::view_rows::Zone::Background {
                     gesture.set_state(gtk4::EventSequenceState::Denied);
                     return;
                 }
@@ -144,11 +144,18 @@ pub fn attach(
         let overlay = overlay.clone();
         move |gesture, _, x, y| {
             gesture.set_state(gtk4::EventSequenceState::Denied);
+            if gesture
+                .current_event_state()
+                .contains(gdk::ModifierType::CONTROL_MASK)
+            {
+                return;
+            }
             let Some(picked) = overlay.pick(x, y, gtk4::PickFlags::DEFAULT) else {
                 return;
             };
-            let bg = is_background(&picked, &state.borrow().view);
-            if bg {
+            if crate::view_rows::zone(&picked, &state.borrow().view)
+                == crate::view_rows::Zone::Background
+            {
                 state.borrow().selection.unselect_all();
             }
         }
@@ -187,10 +194,17 @@ pub fn attach(
             else {
                 return glib::Propagation::Proceed;
             };
+            if event
+                .modifier_state()
+                .contains(gdk::ModifierType::CONTROL_MASK)
+            {
+                return glib::Propagation::Proceed;
+            }
             if let Some(picked) = overlay.pick(p.x() as f64, p.y() as f64, gtk4::PickFlags::DEFAULT)
             {
-                let bg = is_background(&picked, &state.borrow().view);
-                if bg {
+                if crate::view_rows::zone(&picked, &state.borrow().view)
+                    == crate::view_rows::Zone::Background
+                {
                     state.borrow().selection.unselect_all();
                 }
             }
@@ -203,31 +217,6 @@ pub fn attach(
             root.add_controller(legacy.clone());
         }
     });
-}
-
-/// Whether `picked` is background space rather than list content:
-/// true when the widget is the view itself or any ancestor that is
-/// not a cell (viewport, scrolled window, overlay). False for cells
-/// (direct children of the view), scrollbars and popovers — those
-/// must not start a band.
-fn is_background(picked: &gtk4::Widget, view: &gtk4::Widget) -> bool {
-    let mut w = picked.clone();
-    loop {
-        if w.is::<gtk4::Scrollbar>() || w.is::<gtk4::Popover>() || w.is::<gtk4::Window>() {
-            return false;
-        }
-        if &w == view {
-            return true;
-        }
-        let Some(parent) = w.parent() else {
-            return false;
-        };
-        if &parent == view {
-            // Direct child of the view: a ListItemWidget cell.
-            return false;
-        }
-        w = parent;
-    }
 }
 
 /// Redraw the rectangle and update the selection from the cells it
@@ -263,16 +252,16 @@ fn update_band(state: &Rc<RefCell<Band>>, overlay: &gtk4::Overlay, dx: f64, dy: 
     const MIN_BAND: f64 = 6.0;
     let mut hits = HashSet::new();
     let tiny = (x1 - x0) < MIN_BAND && (y1 - y0) < MIN_BAND;
-    let mut cell = if tiny { None } else { view.first_child() };
-    while let Some(c) = cell {
-        if let Some(bounds) = c.compute_bounds(overlay) {
-            if bounds.intersection(&rect).is_some() {
-                if let Some(pos) = cell_position(&c) {
-                    hits.insert(pos);
+    if !tiny {
+        crate::view_rows::for_each_row(&view, |row| {
+            if let Some(bounds) = row.compute_bounds(overlay) {
+                if bounds.intersection(&rect).is_some() {
+                    if let Some(pos) = crate::view_rows::row_position(row, 5) {
+                        hits.insert(pos);
+                    }
                 }
             }
-        }
-        cell = c.next_sibling();
+        });
     }
 
     // Apply the diff: items leaving the rect are unmarked, items
@@ -287,15 +276,6 @@ fn update_band(state: &Rc<RefCell<Band>>, overlay: &gtk4::Overlay, dx: f64, dy: 
         st.selection.select_item(pos, false);
     }
     st.banded = hits;
-}
-
-/// Position of a list cell, stored on the row widget by the
-/// factory bind (view_grid.rs / view_widgets.rs). GtkListItemWidget
-/// exposes no public position getter in the Rust bindings, so the
-/// bind writes it as qdata instead.
-fn cell_position(cell: &gtk4::Widget) -> Option<u32> {
-    let child = cell.first_child()?;
-    unsafe { child.data::<u32>("valkyrie-pos").map(|p| *p.as_ptr()) }
 }
 
 /// Nudge the scroll position when the pointer hovers near the top or

@@ -59,6 +59,7 @@ mod verify_lane;
 mod view_compact;
 mod view_grid;
 mod view_model;
+mod view_rows;
 mod view_widgets;
 mod window;
 mod window_actions;

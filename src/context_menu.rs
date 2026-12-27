@@ -461,7 +461,10 @@ fn set_wallpaper(file: &gio::File) {
     {
         return;
     }
-    let uri = format!("file://{}", import_wallpaper(&path).unwrap_or(path).to_string_lossy());
+    let uri = format!(
+        "file://{}",
+        import_wallpaper(&path).unwrap_or(path).to_string_lossy()
+    );
     let s = gio::Settings::new("org.gnome.desktop.background");
     let _ = s.set_string("picture-uri", &uri);
     let _ = s.set_string("picture-uri-dark", &uri);

@@ -215,7 +215,7 @@ carries a header comment describing its job:
 - `browser_tab/` + `browser_tab.rs`, `pane_view.rs`, `navigation.rs`,
   `pathbar.rs` — tabs, split view, history
 - `file_view.rs`, `file_view/`, `view_model.rs`, `view_widgets.rs`,
-  `view_grid.rs`, `file_object.rs`, `rubberband.rs` — the file views
+  `view_grid.rs`, `file_object.rs`, `rubberband.rs`, `view_rows.rs` — the file views
   and their model pipeline
 - `operations.rs`, `tree_ops.rs`, `tree_ops/`, `progress.rs`,
   `progress/`, `fast_copy.rs`, `copy_pool.rs`, `conflict.rs`,

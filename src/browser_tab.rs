@@ -53,7 +53,7 @@ pub struct BrowserTab {
     pub(crate) title_notify: TitleCallbacks,
     /// Forwarded option-change notifications of both panes — the
     /// menubar resyncs through these.
-    pub(crate) options_notify: Rc<RefCell<Vec<Box<dyn Fn()>>>>,
+    pub(crate) options_notify: crate::file_view::OptionsCallbacks,
     /// Rc-shared like title: BrowserTab is cloned freely
     /// (action handlers, callbacks) and every clone must observe the
     /// same split state — a per-clone cell would drop the pane with

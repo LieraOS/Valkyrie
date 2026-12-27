@@ -1,5 +1,42 @@
 # Valkyrie Änderungsprotokoll
 
+- [x] „In Ordner anzeigen" tötet die laufende Instanz nicht mehr:
+      FileManager1s ShowItems wendete die anstehende Auswahl synchron
+      mitten in der items_changed-Aussendung des Modells an — eine
+      reentrante Mutation, die GTK mit inkonsistentem internem
+      Zeilenzustand trifft und tief in libgtk segfaultet (gdb-bewiesen:
+      select_item mitten in der Aussendung, Exit-Code 139). Der erste
+      Klick in Firefox sah nur deshalb harmlos aus, weil ein Frischstart
+      anders rast; bei bereits laufender Instanz starb der Prozess
+      lautlos und das Fenster verschwand. Die anstehende Auswahl wird
+      jetzt einen Idle-Takt später angewendet — dasselbe Deferral-Muster,
+      das die Aktivierung bereits nutzt — burst-gefiltert, sodass
+      gestückelte Enumerierung einen einzigen Idle kostet. Labor-verifiziert:
+      drei aufeinanderfolgende ShowItems plus ShowFolders auf einer
+      Instanz, Prozess stabil. Version springt auf 0.90.0 — die
+      Nummerierung entspricht endlich dem Entwicklungsstand
+
+
+- [x] Mehrfachauswahl kollabiert nicht mehr bei scheinbar zufälligen
+      Klicks: die Klick-löscht-Auswahl-Handler beurteilten „Zeile oder
+      Hintergrund" über den Inhalts-Box-Marker des getroffenen
+      Widgets — doch das Zeilenrechteck ist bis zu doppelt so hoch
+      wie seine Inhaltsbox (35 px Zeile vs. 19 px Zelle in der
+      Detailiste), sodass Strg-Klicks im Polster die Zeile in GTK
+      umgeschaltet haben, während die App denselben Klick als Leerraum
+      wertete und die gesamte Auswahl vernichtete. Die Zeilenerkennung
+      folgt jetzt in einem gemeinsamen Modul der eigenen Geometrie
+      GTKs (src/view_rows.rs, gegen realisierte Widgets verifiziert):
+      Zeilen sind in den Rasteransichten direkte Kinder, in der
+      Detailiste Enkel. Folgen über den Fix hinaus: gehaltenes Strg
+      beim Klick löscht nie (additive Auswahlarbeit überlebt einen
+      Fehlklick auf echtem Hintergrund), das Gummiband trifft und
+      markiert Zeilen in der Detailiste wieder (es durchsuchte die
+      falsche Widget-Ebene und traf still nichts), und ein Rechtsklick
+      im Zeilenpolster öffnet jetzt das Datei- statt des
+      Verzeichnismenüs
+
+
 - [x] Geteilte Ansicht neu architektoniert als zwei vollständig
       symmetrische Panes: jedes Pane ist jetzt dieselbe in sich
       geschlossene Komponente — eigener Navigationsverlauf, eigene

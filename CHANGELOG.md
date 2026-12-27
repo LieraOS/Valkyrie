@@ -1,5 +1,40 @@
 # Valkyrie Changelog
 
+- [x] "Show in Folder" no longer kills the running instance:
+      FileManager1's ShowItems applied the pending selection
+      synchronously inside the model's own items_changed dispatch —
+      a re-entrant mutation that hits GTK with inconsistent internal
+      row state and segfaults deep inside libgtk (gdb-verified:
+      select_item mid-emission, exit code 139). Firefox's first click
+      looked fine only because a fresh start races differently; with
+      an instance already running the process died silently and the
+      window vanished. The pending selection now applies one idle
+      turn later, the same deferral pattern activation already used —
+      burst-coalesced so chunked enumeration costs a single idle.
+      Lab-verified: three consecutive ShowItems plus ShowFolders on
+      one instance, process steady. Version jumps to 0.90.0 — the
+      numbering finally matches the development state
+
+
+- [x] Multi-selection no longer collapses at seemingly random clicks:
+      the click-to-clear handlers judged "row vs. background" by
+      walking the picked widget for the content-box marker — but a
+      row's rectangle is up to twice as tall as its content box
+      (35 px row vs. 19 px cell in the details list), so ctrl-clicks
+      landing in the padding toggled the row in GTK while the app
+      treated the same press as empty space and wiped the whole
+      selection. Row detection now follows GTK's own geometry in one
+      shared module (src/view_rows.rs, verified against realized
+      widgets): rows are direct children in the grid views and
+      grandchildren in the details list. Consequences beyond the fix:
+      ctrl held at press time never clears (additive selection work
+      survives a missed click on genuine background), the rubber band
+      hit-tests and selects rows in the details list again (it walked
+      the wrong widget level and silently matched nothing), and a
+      right-click in row padding now opens the file menu instead of
+      the directory menu
+
+
 - [x] Split view re-architected into two fully symmetric panes: every
       pane is now the same self-contained component — own navigation
       history, breadcrumb and location entry, own view-mode switcher,

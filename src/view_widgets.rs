@@ -269,7 +269,11 @@ pub(crate) fn attach_background_menu(view: &FileView, widget: &gtk4::Widget) {
     // mid-press breaks GTK's active-state accounting when the pointer
     // moves before release — GTK bug #4563, fixed upstream in 4.21.6.
     gesture.connect_released(move |_, _, x, y| {
-        if click_is_on_row(&target, x, y) {
+        let on_row = target
+            .pick(x, y, gtk4::PickFlags::DEFAULT)
+            .map(|p| crate::view_rows::zone(&p, &target) == crate::view_rows::Zone::Row)
+            .unwrap_or(false);
+        if on_row {
             return;
         }
         // Translate into view-stack space: the shared popover lives on
@@ -296,9 +300,20 @@ pub(crate) fn attach_empty_click_clear(view: &FileView, widget: &gtk4::Widget) {
     gesture.set_button(1);
     gesture.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let g = gesture.clone();
-    gesture.connect_pressed(move |_, _, x, y| {
+    gesture.connect_pressed(move |gesture, _, x, y| {
         g.set_state(gtk4::EventSequenceState::Denied);
-        if !click_is_on_row(&target, x, y) {
+        // Ctrl held means additive selection work — a background
+        // press must never tear down what the user is assembling.
+        if gesture
+            .current_event_state()
+            .contains(gtk4::gdk::ModifierType::CONTROL_MASK)
+        {
+            return;
+        }
+        let Some(picked) = target.pick(x, y, gtk4::PickFlags::DEFAULT) else {
+            return;
+        };
+        if crate::view_rows::zone(&picked, &target) == crate::view_rows::Zone::Background {
             this.unselect_all();
         }
     });
@@ -489,22 +504,6 @@ fn find_by_name(w: &gtk4::Widget, name: &str, depth: u8) -> Option<gtk4::Widget>
         child = ch.next_sibling();
     }
     None
-}
-
-/// True when the widget under (x, y) is inside a file row — detected
-/// by walking ancestors for the row marker name.
-fn click_is_on_row(widget: &gtk4::Widget, x: f64, y: f64) -> bool {
-    let Some(picked) = widget.pick(x, y, gtk4::PickFlags::DEFAULT) else {
-        return false;
-    };
-    let mut current = Some(picked);
-    while let Some(w) = current {
-        if w.widget_name() == ROW_MARKER {
-            return true;
-        }
-        current = w.parent();
-    }
-    false
 }
 
 /// Paint the clipboard state on a bound row — programmatic opacity,

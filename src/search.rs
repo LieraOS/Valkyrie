@@ -18,8 +18,8 @@ use std::time::Duration;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 
-use crate::pane_view::PaneView;
 use crate::file_object::FileObject;
+use crate::pane_view::PaneView;
 use crate::view_model::ATTRIBUTES;
 
 /// Results stop streaming past this point — a runaway query over a

@@ -235,7 +235,7 @@ trägt einen Kopf-Kommentar, der ihre Aufgabe beschreibt:
 - `browser_tab/` + `browser_tab.rs`, `pane_view.rs`, `navigation.rs`,
   `pathbar.rs` — Tabs, geteilte Ansicht, Historie
 - `file_view.rs`, `file_view/`, `view_model.rs`, `view_widgets.rs`,
-  `view_grid.rs`, `file_object.rs`, `rubberband.rs` — die Datei-
+  `view_grid.rs`, `file_object.rs`, `rubberband.rs`, `view_rows.rs` — die Datei-
   ansichten und ihre Modell-Pipeline
 - `operations.rs`, `tree_ops.rs`, `tree_ops/`, `progress.rs`,
   `progress/`, `fast_copy.rs`, `copy_pool.rs`, `conflict.rs`,

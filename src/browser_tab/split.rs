@@ -104,8 +104,10 @@ impl BrowserTab {
         // Mirror the primary's current view options into the new pane
         // — a fresh split starts as a copy, independence begins with
         // the first deliberate switch.
-        pane.file_view.set_view_mode(self.primary.file_view.view_mode());
-        pane.file_view.set_icon_size(self.primary.file_view.icon_size());
+        pane.file_view
+            .set_view_mode(self.primary.file_view.view_mode());
+        pane.file_view
+            .set_icon_size(self.primary.file_view.icon_size());
         pane.file_view.set_sort(
             self.primary.file_view.sort_field(),
             self.primary.file_view.sort_descending(),

@@ -7,11 +7,11 @@
 // whichever pane happens to be active. Everything else navigation-
 // related lives inside the panes themselves (see pane_view::wiring).
 
-use gtk4::prelude::*;
 use gtk4::glib;
+use gtk4::prelude::*;
 
-use crate::browser_tab::BrowserTab;
 use crate::browser_tab::split::ActivePane;
+use crate::browser_tab::BrowserTab;
 
 /// Connect the side-button handling for a tab. Mouse buttons 8 and 9
 /// mean back and forward.

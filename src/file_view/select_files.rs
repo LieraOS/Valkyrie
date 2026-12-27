@@ -28,6 +28,24 @@ impl FileView {
         self.apply_pending_select();
     }
 
+    /// Queue the pending-select application for the next idle turn.
+    /// Applying it synchronously inside the model's own items_changed
+    /// dispatch is a re-entrant mutation — GTK's internal row state
+    /// is inconsistent mid-emission and select_item segfaults deep
+    /// inside libgtk (the "Show in Folder kills the running instance"
+    /// bug, gdb-verified). Bursts coalesce through the flag: a
+    /// directory streaming in many chunks still costs one idle.
+    pub(super) fn queue_pending_select(&self) {
+        if self.pending_select_idle.replace(true) {
+            return;
+        }
+        let this = self.clone();
+        gtk4::glib::idle_add_local_once(move || {
+            this.pending_select_idle.set(false);
+            this.apply_pending_select();
+        });
+    }
+
     /// Consume whatever pending selections the current model can
     /// already satisfy — runs on every items_changed so late-arriving
     /// rows get picked up as they appear.

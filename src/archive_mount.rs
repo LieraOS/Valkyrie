@@ -36,17 +36,21 @@ struct MountEntry {
     ttl_gen: u32,
 }
 
+/// Hook and probe container shapes — aliases keep the thread-local
+/// declarations readable (clippy type-complexity).
+type ChangedHooks = Rc<RefCell<Vec<Box<dyn Fn()>>>>;
+type InUseProbes = Rc<RefCell<Vec<Rc<dyn Fn(&Path) -> bool>>>>;
+
 thread_local! {
     /// Registry of live mounts, keyed by the archive's path.
     static REGISTRY: Rc<RefCell<HashMap<PathBuf, MountEntry>>> =
         Rc::new(RefCell::new(HashMap::new()));
     /// Sidebar refresh hooks — fired whenever the mount set changes.
-    static CHANGED: Rc<RefCell<Vec<Box<dyn Fn()>>>> = Rc::new(RefCell::new(Vec::new()));
+    static CHANGED: ChangedHooks = Rc::new(RefCell::new(Vec::new()));
     /// Per-window "is a tab inside this mountpoint" probes, used by
     /// the TTL sweep so an archive is never unmounted from under a
     /// view the user is looking at.
-    static IN_USE: Rc<RefCell<Vec<Rc<dyn Fn(&Path) -> bool>>>> =
-        Rc::new(RefCell::new(Vec::new()));
+    static IN_USE: InUseProbes = Rc::new(RefCell::new(Vec::new()));
 }
 
 /// Register a probe that reports whether a mountpoint is in use

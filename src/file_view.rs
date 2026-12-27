@@ -119,6 +119,11 @@ pub struct FileView {
     /// parent dir and the file gets selected the moment the async
     /// enumeration (or a later diff) produces its row.
     pending_select: Rc<RefCell<Vec<String>>>,
+    /// Coalescing flag for the idle-deferred pending-select
+    /// application — selection mutation inside the model's own
+    /// items_changed dispatch hits GTK with inconsistent internal
+    /// state (the ShowItems SIGSEGV, gdb-verified).
+    pending_select_idle: Rc<std::cell::Cell<bool>>,
     /// Enumeration-failure listeners — the current model forwards
     /// the DirModel channel, the tab renders it as a banner.
     error_notify: ErrorCallbacks,
@@ -155,6 +160,7 @@ impl FileView {
             sel_notify: Rc::new(RefCell::new(Vec::new())),
             dir_watch: Rc::new(RefCell::new(None)),
             pending_select: Rc::new(RefCell::new(Vec::new())),
+            pending_select_idle: Rc::new(std::cell::Cell::new(false)),
             error_notify: Rc::new(RefCell::new(Vec::new())),
         };
         this.set_location(location);
@@ -500,7 +506,7 @@ impl FileView {
             for cb in count_notify.borrow().iter() {
                 cb(n);
             }
-            this.apply_pending_select();
+            this.queue_pending_select();
         });
 
         // Enumeration failures surface to the tab through the view's

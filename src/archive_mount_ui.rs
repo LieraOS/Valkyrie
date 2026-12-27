@@ -203,7 +203,7 @@ pub fn mount_drive(widget: &gtk4::Widget, file: &gio::File) {
             .map(|b| b.to_string_lossy().into_owned())
             .unwrap_or_default();
         let w2 = widget.clone();
-        ask_password(&widget, &name, move |pw| {
+        ask_password(widget, &name, move |pw| {
             let Some(pw) = pw else { return };
             mount_async(w2.clone(), archive.clone(), true, Some(pw), |_| {});
         });

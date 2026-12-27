@@ -32,10 +32,9 @@ fn ensure() -> bool {
             .spawn(move || {
                 let ok = gtk4::init().is_ok();
                 let _ = itx.send(ok);
-                while ok {
-                    match rx.recv() {
-                        Ok(job) => job(),
-                        Err(_) => break,
+                if ok {
+                    while let Ok(job) = rx.recv() {
+                        job();
                     }
                 }
             })
