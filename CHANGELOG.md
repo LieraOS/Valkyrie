@@ -1,5 +1,24 @@
 # Valkyrie Changelog
 
+- [x] Sidebar device list is live again — plugged devices appear
+      without a restart, removed ones stop haunting the sidebar:
+      the root cause was not the sidebar logic but a glib binding
+      trap the GIO documentation warns about verbatim — GVolumeMonitor
+      is not thread-default-context aware. The monitor is a process
+      singleton, and Valkyrie first touched it inside the sidebar
+      construction, i.e. inside the application's run machinery;
+      the GVFS D-Bus subscriptions then bind to a main context that
+      never dispatches, so volume-added/mount-removed never fired
+      anywhere in the app. Proven with eight controlled loop-device
+      probes (system layer innocent, plain-mainloop probes fire,
+      the application-shaped probe stays silent, early construction
+      delivers). The singleton is now warmed before app.run(), one
+      deliberately placed line in src/app.rs — measurement hours
+      behind a single line of code, cause instead of symptom.
+      Version jumps to 0.90.1
+
+
+
 - [x] "Show in Folder" no longer kills the running instance:
       FileManager1's ShowItems applied the pending selection
       synchronously inside the model's own items_changed dispatch —

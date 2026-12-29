@@ -1,5 +1,24 @@
 # Valkyrie Änderungsprotokoll
 
+- [x] Geräteliste der Sidebar lebt wieder — angesteckte Geräte
+      erscheinen ohne Neustart, entfernte verschwinden statt als
+      Geister zu hängen: die Ursache war nicht die Sidebar-Logik,
+      sondern eine glib-Bindungsfalle, vor der die GIO-Dokumentation
+      wortwörtlich warnt — GVolumeMonitor ist nicht
+      thread-default-context-aware. Der Monitor ist ein
+      Prozess-Singleton, und Valkyrie berührte ihn erstmals im
+      Sidebar-Bau, also innerhalb der Run-Maschinerie der
+      Application; die GVFS-D-Bus-Subscriptions banden dadurch an
+      einen Main-Context, der nie dispatcht — volume-added/
+      mount-removed feuerten nirgendwo in der App. Bewiesen mit acht
+      kontrollierten Loop-Device-Probes (Systemebene unschuldig,
+      MainLoop-Probes feuern, die application-förmige Probe schweigt,
+      frühe Konstruktion liefert). Der Singleton wird nun vor
+      app.run() gewärmt — eine bewusst platzierte Zeile in
+      src/app.rs, Messstunden hinter einer einzigen Codezeile,
+      Ursache statt Symptom. Version springt auf 0.90.1
+
+
 - [x] „In Ordner anzeigen" tötet die laufende Instanz nicht mehr:
       FileManager1s ShowItems wendete die anstehende Auswahl synchron
       mitten in der items_changed-Aussendung des Modells an — eine

@@ -22,6 +22,20 @@ pub fn run() -> glib::ExitCode {
         gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::NON_UNIQUE,
     );
 
+    // Warm the volume-monitor singleton BEFORE the application runs.
+    // GVolumeMonitor is not thread-default-context aware (GIO doc):
+    // its GVFS subscriptions bind to whatever main context is current
+    // when the singleton first comes into existence. First touched
+    // inside activate/startup — within the application's run machinery
+    // — the subscriptions land on a context that never dispatches, so
+    // volume-added/mount-removed never fire anywhere in the app:
+    // plugged devices only appear after a restart, removed ones haunt
+    // the sidebar as ghosts. Constructed here on the plain default
+    // context, every later signal connection in the sidebar works.
+    // Measured with loop-device probes 2026-12-29: monitor constructed
+    // inside activate stays silent, constructed before run() delivers.
+    let _volume_monitor = gio::VolumeMonitor::get();
+
     app.connect_startup(|app| {
         apply_elevated_theme();
         load_stylesheet();
